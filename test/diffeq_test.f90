@@ -30,6 +30,12 @@ program test
     flag = 0
 
     ! Tests
+    rst = test_multistep_newton_schemes()
+        if (.not.rst) flag = max(flag, 65)
+
+    rst = test_bdf_newton_integrations()
+        if (.not.rst) flag = max(flag, 66)
+
     rst = test_bdf_stiff_relaxation()
         if (.not.rst) flag = max(flag, 53)
 

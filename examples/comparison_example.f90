@@ -126,7 +126,31 @@ program example
     print "(A, I0, A)", achar(9), s7%statistics%failed_steps, " Failed Steps"
     print "(A, I0, A)", achar(9), s7%statistics%function_evaluations, " Function Evaluations"
 
-    print "(A)", "BDF: "
+    print "(A)", "BDF (Modified Newton Iteration): "
+    print "(A, I0, A)", achar(9), size(s8, 1), " Solution Points"
+    print "(A, I0, A)", achar(9), s8%statistics%successful_steps, " Successful Steps"
+    print "(A, I0, A)", achar(9), s8%statistics%failed_steps, " Failed Steps"
+    print "(A, I0, A)", achar(9), s8%statistics%jacobian_evaluations, " Jacobian Evaluations"
+    print "(A, I0, A)", achar(9), s8%statistics%function_evaluations, " Function Evaluations"
+    print "(A, I0, A)", achar(9), s8%statistics%matrix_factorizations, " Matrix Factorizations"
+
+    call integrator_8%clear_buffer()
+    call integrator_8%set_linear_solver_scheme(DIFFEQ_QUASI_NEWTON_SOLVE)
+    call integrator_8%solve(mdl, t, ic)
+    s8 = integrator_8%get_ode_results()
+    print "(A)", "BDF (Quasi-Newton Iteration): "
+    print "(A, I0, A)", achar(9), size(s8, 1), " Solution Points"
+    print "(A, I0, A)", achar(9), s8%statistics%successful_steps, " Successful Steps"
+    print "(A, I0, A)", achar(9), s8%statistics%failed_steps, " Failed Steps"
+    print "(A, I0, A)", achar(9), s8%statistics%jacobian_evaluations, " Jacobian Evaluations"
+    print "(A, I0, A)", achar(9), s8%statistics%function_evaluations, " Function Evaluations"
+    print "(A, I0, A)", achar(9), s8%statistics%matrix_factorizations, " Matrix Factorizations"
+
+    call integrator_8%clear_buffer()
+    call integrator_8%set_linear_solver_scheme(DIFFEQ_FULL_NEWTON_SOLVE)
+    call integrator_8%solve(mdl, t, ic)
+    s8 = integrator_8%get_ode_results()
+    print "(A)", "BDF (Full-Newton Iteration): "
     print "(A, I0, A)", achar(9), size(s8, 1), " Solution Points"
     print "(A, I0, A)", achar(9), s8%statistics%successful_steps, " Successful Steps"
     print "(A, I0, A)", achar(9), s8%statistics%failed_steps, " Failed Steps"

@@ -25,6 +25,21 @@ When no mass matrix is supplied, $M$ is the identity. The iteration matrix does 
 
 The dense path can use a supplied Jacobian, automatic differentiation, or finite differences. Supplying a sparse Jacobian selects the sparse Newton path, which uses CSR matrices and an ILUT-preconditioned GMRES solve. Sparse Jacobians must currently be provided by the user; automatic sparse Jacobian construction is not yet available. A mass matrix used with the sparse path must also be supplied as a sparse matrix.
 
+#### Newton corrector schemes
+
+The default is `DIFFEQ_MODIFIED_NEWTON_SOLVE`. It builds the iteration matrix at the start of each corrector and reuses its factors while the residual decreases. If the residual fails to decrease by at least 10%, the matrix is rebuilt at the current iterate. If modified Newton does not converge, full Newton restarts from the predictor and rebuilds the matrix at every iteration.
+
+Dense systems can instead select `DIFFEQ_QUASI_NEWTON_SOLVE`, a good-Broyden method that retains the approximate matrix and its QR factors across corrector calls, updates them using residual differences, and rebuilds when progress falters. A failed Broyden attempt retries with modified Newton, then full Newton. Broyden factors are invalidated for a new integration, dimension or scheme change, sparse solve, or failed attempt. When invoking the corrector directly on a different problem, call `reset_newton_matrix` first.
+
+Select `DIFFEQ_FULL_NEWTON_SOLVE` to use full Newton directly. A sparse Jacobian always uses sparse modified or full Newton; selecting Broyden starts with modified Newton instead. Each fallback gets its own `set_newton_step_limit` iteration budget and starts from the original predictor. Convergence uses the update norm relative to `max(1,norm2(y))`, controlled by `set_newton_tolerance`. The residual progress test governs matrix refresh, not the integration error tolerance.
+
+```fortran
+call integrator%set_linear_solver_scheme(DIFFEQ_QUASI_NEWTON_SOLVE)
+! Alternatively: DIFFEQ_MODIFIED_NEWTON_SOLVE or DIFFEQ_FULL_NEWTON_SOLVE.
+```
+
+Custom `newton_multistep_integrator` subclasses can override `evaluate_corrector_rhs` to evaluate the negative corrector residual without rebuilding the Jacobian. Its compatibility implementation calls the existing system builder, so subclasses that do not override it still work but cannot avoid Jacobian evaluations during matrix reuse.
+
 ### Choosing and Configuring an Integrator
 
 - **Non-stiff systems:** use `adams` when a variable-order predictor--corrector is appropriate.
