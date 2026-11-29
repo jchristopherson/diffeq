@@ -66,34 +66,55 @@ module diffeq_dense_workspace
     end type
 
 contains
+! ------------------------------------------------------------------------------
 subroutine dense_factor(this, matrix, info, qr_only)
-    !! Initializes or resizes scratch storage and prepares the supplied matrix.
-    !! `info` is zero on success, including when QR fallback is selected.
+    !! Stores a new square coefficient matrix and prepares it for solving.
+    !! Previous factors are invalidated at the start of every call. Scratch
+    !! buffers are allocated on the first call and reused while the dimension
+    !! remains unchanged.
+    !!
+    !! By default, the routine computes a pivoted LU factorization and
+    !! estimates its reciprocal one-norm condition number. Singular,
+    !! non-finite, or numerically ill-conditioned LU factors select the
+    !! rank-revealing QR path instead. Set `qr_only` to true to select that
+    !! path without attempting LU.
+    !!
+    !! `info` is zero when the workspace is ready, including when QR is
+    !! selected. Invalid matrix dimensions or non-finite entries return -1;
+    !! otherwise, a nonzero LAPACK status is returned if factorization or
+    !! condition estimation fails. Failure of the initial DGELSY workspace
+    !! query is treated as an unrecoverable internal error and stops execution.
     class(dense_solver_workspace), intent(inout) :: this
         !! Workspace whose previous matrix and factors are invalidated.
     real(real64), intent(in) :: matrix(:,:)
-        !! Nonempty, finite square coefficient matrix.
+        !! Nonempty, finite square coefficient matrix to store and prepare.
     integer, intent(out) :: info
-        !! Zero on success, otherwise a LAPACK or invalid-input status.
+        !! Zero on success, -1 for invalid input, or a nonzero LAPACK status.
     logical, intent(in), optional :: qr_only
-        !! If true, retain QR least-squares behavior even for nonsingular matrices.
+        !! If true, always use the rank-revealing QR solve for this matrix.
     integer :: n, j, rank, lwork
     real(real64) :: anorm, rcond, query(1)
 
+    ! A failed attempt must not leave the previous system available to solve.
     this%ready = .false.
     n = size(matrix,1)
     info = -1
     if (n < 1 .or. size(matrix,2) /= n) return
     if (.not.all(ieee_is_finite(matrix))) return
+
+    ! Keep allocated work arrays when possible; their sizes depend only on n.
     if (allocated(this%pivots)) then
         if (size(this%pivots) /= n) deallocate(this%matrix, this%factors, this%qr, &
             this%rhs, this%work, this%condition_work, this%pivots, &
             this%qr_pivots, this%condition_iwork)
     end if
+
     if (.not.allocated(this%pivots)) then
         allocate(this%matrix(n,n), this%factors(n,n), this%qr(n,n), this%rhs(n), &
             this%pivots(n), this%qr_pivots(n), this%condition_work(4*n), &
             this%condition_iwork(n))
+
+        ! Query DGELSY once so subsequent solves need no workspace allocation.
         this%qr = 0.0d0
         this%rhs = 0.0d0
         this%qr_pivots = 0
@@ -107,6 +128,8 @@ subroutine dense_factor(this, matrix, info, qr_only)
     this%use_qr = .false.
     if (present(qr_only)) this%use_qr = qr_only
     info = 0
+
+    ! Skip LU and condition estimation when QR was explicitly requested.
     if (this%use_qr) then
         this%ready = .true.
         return
@@ -137,23 +160,39 @@ subroutine dense_factor(this, matrix, info, qr_only)
     call dgecon('1', n, this%factors, n, anorm, rcond, &
         this%condition_work, this%condition_iwork, info)
     if (info /= 0) return
+
+    ! LU is accepted only when its estimated reciprocal condition exceeds eps.
     this%use_qr = .not.ieee_is_finite(rcond)
     if (ieee_is_finite(rcond)) this%use_qr = rcond <= epsilon(1.0d0)
     this%ready = .true.
 end subroutine
 
+! ------------------------------------------------------------------------------
 subroutine dense_solve(this, b, x, info)
-    !! Solves the current system without allocating per-call scratch.
-    !! LU solutions must satisfy a scaled backward-error check; otherwise
-    !! DGELSY computes a rank-revealing minimum-norm least-squares solution.
+    !! Solves the system most recently prepared by [[dense_factor]] without
+    !! allocating per-call scratch.
+    !!
+    !! When LU is selected, the solution is checked against the original
+    !! matrix. If it is non-finite or its infinity-norm residual exceeds
+    !! `100*epsilon*scale`, where `scale` is the maximum row-wise value of
+    !! `sum(abs(A(i,:)))*maxval(abs(x)) + maxval(abs(b))`, the solve retries
+    !! with DGELSY. The QR path uses epsilon as its relative rank threshold
+    !! and returns a minimum-norm least-squares solution. Once a solve uses
+    !! this fallback, subsequent solves use QR until [[dense_factor]] is
+    !! called again.
+    !!
+    !! `info` is zero on success, -1 when the workspace or right-hand side is
+    !! invalid (including a non-finite right-hand side or result), or a
+    !! nonzero LAPACK status when the underlying solve fails.
     class(dense_solver_workspace), intent(inout) :: this
         !! Workspace previously prepared by `factor`.
     real(real64), intent(in) :: b(:)
         !! Finite right-hand side with one entry per matrix row.
     real(real64), intent(out) :: x(:)
-        !! Solution, with one entry per matrix column.
+        !! Solution, with one entry per matrix column; valid only on success.
     integer, intent(out) :: info
-        !! Zero on success, otherwise a LAPACK or invalid-input status.
+        !! Zero on success, -1 for invalid input or non-finite output, or a
+        !! nonzero LAPACK status.
     integer :: n, i, rank
     real(real64) :: error_norm, scale
     logical :: fallback
@@ -170,6 +209,7 @@ subroutine dense_solve(this, b, x, info)
         if (info /= 0) return
         fallback = .not.all(ieee_is_finite(x))
         if (.not.fallback) then
+            ! Test the computed solution against the stored, unfactored matrix.
             error_norm = 0.0d0
             scale = maxval(abs(b))
             do i = 1, n
@@ -180,7 +220,9 @@ subroutine dense_solve(this, b, x, info)
             if (.not.fallback) fallback = error_norm > 100.0d0 * epsilon(1.0d0) * scale
         end if
     end if
+
     if (fallback) then
+        ! DGELSY may recover a stable least-squares solution when LU is poor.
         this%use_qr = .true.
         this%qr = this%matrix
         this%rhs = b
@@ -192,4 +234,6 @@ subroutine dense_solve(this, b, x, info)
         if (.not.all(ieee_is_finite(x))) info = -1
     end if
 end subroutine
+
+! ------------------------------------------------------------------------------
 end module
