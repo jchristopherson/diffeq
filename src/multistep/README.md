@@ -33,6 +33,8 @@ Dense systems can instead select `DIFFEQ_QUASI_NEWTON_SOLVE`, a good-Broyden met
 
 Select `DIFFEQ_FULL_NEWTON_SOLVE` to use full Newton directly. A sparse Jacobian always uses sparse modified or full Newton; selecting Broyden starts with modified Newton instead. Each fallback gets its own `set_newton_step_limit` iteration budget and starts from the original predictor. Convergence uses the update norm relative to `max(1,norm2(y))`, controlled by `set_newton_tolerance`. The residual progress test governs matrix refresh, not the integration error tolerance.
 
+Fallbacks do not change the selected scheme. Each new corrector attempt starts with the selected scheme again (or modified Newton for a sparse Broyden selection), including after a rejected step; there is no waiting period for successful steps. A failed Broyden attempt invalidates its cached approximation, so its next attempt builds a fresh matrix. If every applicable corrector attempt fails, BDF rejects the step and retries with a smaller step size.
+
 ```fortran
 call integrator%set_linear_solver_scheme(DIFFEQ_QUASI_NEWTON_SOLVE)
 ! Alternatively: DIFFEQ_MODIFIED_NEWTON_SOLVE or DIFFEQ_FULL_NEWTON_SOLVE.
