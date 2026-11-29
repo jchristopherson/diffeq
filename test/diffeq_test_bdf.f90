@@ -24,7 +24,280 @@ module diffeq_test_bdf
     use diffeq_sparse_workspace, only : sparse_solver_workspace
     implicit none
 
+    type, extends(bdf) :: newton_test_integrator
+        integer :: builds = 0, starts = 0, residuals = 0
+        logical :: nonlinear = .false.
+        logical :: first_singular = .false.
+        real(real64) :: start = 1.0d0
+        real(real64) :: slope = 1.0d0
+    contains
+        procedure :: build_linear_system => test_build_dense
+        procedure :: build_sparse_linear_system => test_build_sparse
+        procedure :: evaluate_corrector_rhs => test_corrector_rhs
+    end type
+
 contains
+function test_multistep_newton_schemes() result(rst)
+    logical :: rst, converged
+    type(newton_test_integrator) :: integrator
+    type(ode_container) :: model
+    real(real64) :: y(1), y2(2)
+    integer :: scheme, storage
+
+    rst = integrator%get_linear_solver_scheme() == DIFFEQ_MODIFIED_NEWTON_SOLVE
+    do storage = 1, 2
+        if (storage == 2) model%sparse_jacobian => bdf_stiff_sparse_jacobian
+        do scheme = DIFFEQ_FULL_NEWTON_SOLVE, DIFFEQ_MODIFIED_NEWTON_SOLVE
+            call integrator%set_linear_solver_scheme(scheme)
+            rst = rst .and. integrator%get_linear_solver_scheme() == scheme
+            integrator%nonlinear = .false.
+            integrator%first_singular = .false.
+            integrator%builds = 0
+            integrator%residuals = 0
+            call integrator%set_newton_step_limit(12)
+            call integrator%set_newton_tolerance(1.0d-8)
+            call integrator%correct(model, 1.0d0, 0.0d0, [1.0d0], y, converged)
+            rst = rst .and. converged .and. abs(y(1) - 2.0d0) < 1.0d-12
+            if (scheme == DIFFEQ_FULL_NEWTON_SOLVE) then
+                rst = rst .and. integrator%builds == 2
+            else
+                rst = rst .and. integrator%builds == 1 .and. integrator%residuals > 0
+            end if
+        end do
+
+        ! A growing residual triggers a fresh matrix in modified Newton.
+        integrator%nonlinear = .true.
+        integrator%start = 0.5d0
+        integrator%builds = 0
+        call integrator%set_linear_solver_scheme(DIFFEQ_MODIFIED_NEWTON_SOLVE)
+        call integrator%set_newton_step_limit(20)
+        call integrator%correct(model, 1.0d0, 0.0d0, [0.5d0], y, converged)
+        rst = rst .and. converged .and. abs(y(1) - sqrt(2.0d0)) < 1.0d-7
+        rst = rst .and. integrator%builds > 1
+
+        ! Modified Newton exhausts five iterations; full Newton restarts at 1.
+        integrator%start = 1.0d0
+        integrator%builds = 0
+        integrator%starts = 0
+        call integrator%set_newton_step_limit(5)
+        call integrator%set_newton_tolerance(1.0d-6)
+        call integrator%correct(model, 1.0d0, 0.0d0, [1.0d0], y, converged)
+        rst = rst .and. converged .and. abs(y(1) - sqrt(2.0d0)) < 1.0d-7
+        rst = rst .and. integrator%starts == 2
+    end do
+
+    ! A singular initial QR forces dense Broyden to restart with modified Newton.
+    nullify(model%sparse_jacobian)
+    integrator%nonlinear = .false.
+    integrator%first_singular = .true.
+    integrator%builds = 0
+    integrator%starts = 0
+    call integrator%set_linear_solver_scheme(DIFFEQ_QUASI_NEWTON_SOLVE)
+    call integrator%set_newton_step_limit(12)
+    call integrator%correct(model, 1.0d0, 0.0d0, [1.0d0], y, converged)
+    rst = rst .and. converged .and. abs(y(1) - 2.0d0) < 1.0d-12 .and. integrator%starts == 2
+    integrator%nonlinear = .true.
+    integrator%builds = 0
+    integrator%starts = 0
+    call integrator%set_newton_step_limit(5)
+    call integrator%set_newton_tolerance(1.0d-6)
+    call integrator%correct(model, 1.0d0, 0.0d0, [1.0d0], y, converged)
+    rst = rst .and. converged .and. abs(y(1) - sqrt(2.0d0)) < 1.0d-7 .and. integrator%starts == 3
+    integrator%first_singular = .false.
+    integrator%nonlinear = .true.
+    integrator%builds = 0
+    call integrator%set_newton_step_limit(12)
+    call integrator%correct(model, 1.0d0, 0.0d0, [1.0d0], y, converged)
+    rst = rst .and. converged .and. abs(y(1) - sqrt(2.0d0)) < 1.0d-7 .and. integrator%builds == 1
+    integrator%builds = 0
+    call integrator%correct(model, 1.0d0, 1.0d0, [1.0d0], y, converged)
+    rst = rst .and. converged .and. abs(y(1) - sqrt(2.0d0)) < 1.0d-7 .and. integrator%builds == 0
+    call integrator%reset_newton_matrix()
+    call integrator%correct(model, 1.0d0, 2.0d0, [1.0d0], y, converged)
+    rst = rst .and. converged .and. integrator%builds == 1
+
+    ! A stale, very large matrix must not make a tiny step look converged.
+    call integrator%reset_newton_matrix()
+    integrator%nonlinear = .false.
+    integrator%slope = 1.0d12
+    integrator%builds = 0
+    call integrator%set_newton_tolerance(1.0d-8)
+    call integrator%correct(model, 1.0d0, 0.0d0, [0.0d0], y, converged)
+    rst = rst .and. converged .and. integrator%builds == 1
+    integrator%slope = 1.0d0
+    call integrator%correct(model, 1.0d0, 1.0d0, [0.0d0], y, converged)
+    rst = rst .and. converged .and. abs(y(1) - 2.0d0) < 1.0d-8 .and. integrator%builds == 2
+    integrator%nonlinear = .true.
+    integrator%builds = 0
+    call integrator%correct(model, 1.0d0, 2.0d0, [1.0d0, 1.2d0], y2, converged)
+    rst = rst .and. converged .and. maxval(abs(y2 - sqrt(2.0d0))) < 1.0d-7 .and. integrator%builds == 1
+    call integrator%correct(model, 1.0d0, 3.0d0, [1.0d0], y, converged)
+    rst = rst .and. converged .and. abs(y(1) - sqrt(2.0d0)) < 1.0d-7 .and. integrator%builds == 2
+    call integrator%set_linear_solver_scheme(-1)
+    rst = rst .and. integrator%get_linear_solver_scheme() == DIFFEQ_MODIFIED_NEWTON_SOLVE
+    if (.not.rst) print *, "TEST FAILED: test_multistep_newton_schemes"
+end function
+
+function test_bdf_newton_integrations() result(rst)
+    logical :: rst
+    type(bdf) :: integrator
+    type(ode_container) :: model
+    real(real64), allocatable :: solution(:,:)
+    integer :: scheme, storage
+
+    rst = .true.
+    model%fcn => newton_test_decay
+    model%jacobian => newton_test_decay_jacobian
+    call integrator%set_absolute_tolerance(1.0d-9)
+    call integrator%set_relative_tolerance(1.0d-9)
+    do storage = 1, 2
+        if (storage == 2) model%sparse_jacobian => newton_test_decay_sparse_jacobian
+        do scheme = DIFFEQ_FULL_NEWTON_SOLVE, DIFFEQ_MODIFIED_NEWTON_SOLVE
+            call integrator%set_linear_solver_scheme(scheme)
+            call integrator%clear_buffer()
+            call integrator%solve(model, [0.0d0, 0.25d0, 0.5d0, 1.0d0], [1.0d0])
+            solution = integrator%get_solution()
+            if (size(solution,1) /= 4 .or. size(solution,2) /= 2) then
+                rst = .false.
+            else
+                rst = rst .and. maxval(abs(solution(:,2) - exp(-2.0d0*solution(:,1)))) < 2.0d-6
+            end if
+        end do
+    end do
+    ! A state-dependent mass must be reevaluated even when factors are reused.
+    model%fcn => newton_test_mass_rhs
+    model%jacobian => newton_test_mass_jacobian
+    model%mass_matrix => newton_test_mass
+    nullify(model%sparse_jacobian)
+    call model%set_is_mass_matrix_dependent(.true.)
+    do storage = 1, 2
+        if (storage == 2) then
+            model%sparse_jacobian => newton_test_mass_sparse_jacobian
+            model%sparse_mass_matrix => newton_test_sparse_mass
+        end if
+        do scheme = DIFFEQ_FULL_NEWTON_SOLVE, DIFFEQ_MODIFIED_NEWTON_SOLVE
+            call integrator%set_linear_solver_scheme(scheme)
+            call integrator%clear_buffer()
+            call integrator%solve(model, [0.0d0, 0.25d0, 0.5d0, 1.0d0], [1.0d0])
+            solution = integrator%get_solution()
+            if (size(solution,1) /= 4 .or. size(solution,2) /= 2) then
+                rst = .false.
+            else if (any(solution(:,2) <= 0.0d0)) then
+                rst = .false.
+            else
+                rst = rst .and. maxval(abs(solution(:,2) + log(solution(:,2)) + solution(:,1) - 1.0d0)) < 2.0d-6
+            end if
+        end do
+    end do
+    if (.not.rst) print *, "TEST FAILED: test_bdf_newton_integrations"
+end function
+
+subroutine newton_test_decay(x, y, dydx, args)
+    real(real64), intent(in) :: x, y(:)
+    real(real64), intent(out) :: dydx(:)
+    class(*), intent(in), optional :: args
+    dydx = -2.0d0*y
+end subroutine
+
+subroutine newton_test_decay_jacobian(x, y, jac, args)
+    real(real64), intent(in) :: x, y(:)
+    real(real64), intent(out) :: jac(:,:)
+    class(*), intent(in), optional :: args
+    jac = -2.0d0
+end subroutine
+
+subroutine newton_test_decay_sparse_jacobian(x, y, jac, args)
+    real(real64), intent(in) :: x, y(:)
+    type(csr_matrix), intent(out) :: jac
+    class(*), intent(in), optional :: args
+    jac = diag_to_csr([-2.0d0])
+end subroutine
+
+subroutine newton_test_mass_rhs(x, y, dydx, args)
+    real(real64), intent(in) :: x, y(:)
+    real(real64), intent(out) :: dydx(:)
+    class(*), intent(in), optional :: args
+    dydx = -y
+end subroutine
+
+subroutine newton_test_mass_jacobian(x, y, jac, args)
+    real(real64), intent(in) :: x, y(:)
+    real(real64), intent(out) :: jac(:,:)
+    class(*), intent(in), optional :: args
+    jac = -1.0d0
+end subroutine
+
+subroutine newton_test_mass_sparse_jacobian(x, y, jac, args)
+    real(real64), intent(in) :: x, y(:)
+    type(csr_matrix), intent(out) :: jac
+    class(*), intent(in), optional :: args
+    jac = diag_to_csr([-1.0d0])
+end subroutine
+
+subroutine newton_test_mass(x, y, mass, args)
+    real(real64), intent(in) :: x, y(:)
+    real(real64), intent(out) :: mass(:,:)
+    class(*), intent(in), optional :: args
+    mass(1,1) = 1.0d0 + y(1)
+end subroutine
+
+subroutine newton_test_sparse_mass(x, y, mass, args)
+    real(real64), intent(in) :: x, y(:)
+    type(csr_matrix), intent(out) :: mass
+    class(*), intent(in), optional :: args
+    mass = diag_to_csr([1.0d0 + y(1)])
+end subroutine
+
+subroutine test_corrector_rhs(this, sys, h, x, y, b, args)
+    class(newton_test_integrator), intent(inout) :: this
+    class(ode_container), intent(inout) :: sys
+    real(real64), intent(in) :: h, x, y(:)
+    real(real64), intent(out) :: b(:)
+    class(*), intent(in), optional, target :: args
+    this%residuals = this%residuals + 1
+    if (this%nonlinear) then
+        b = 2.0d0 - y*y
+    else
+        b = 2.0d0 - this%slope*y
+    end if
+end subroutine
+
+subroutine test_build_dense(this, sys, h, x, y, A, b, args)
+    class(newton_test_integrator), intent(inout) :: this
+    class(ode_container), intent(inout) :: sys
+    real(real64), intent(in) :: h, x, y(:)
+    real(real64), intent(out) :: A(:,:), b(:)
+    class(*), intent(in), optional, target :: args
+    this%builds = this%builds + 1
+    if (y(1) == this%start) this%starts = this%starts + 1
+    A = 0.0d0
+    block
+        integer :: i
+        do i = 1, size(y)
+            if (this%nonlinear) then
+                A(i,i) = 2.0d0*y(i)
+            else
+                A(i,i) = this%slope
+            end if
+        end do
+    end block
+    if (this%first_singular .and. this%builds == 1) A(1,1) = 0.0d0
+    call this%evaluate_corrector_rhs(sys, h, x, y, b, args)
+end subroutine
+
+subroutine test_build_sparse(this, sys, h, x, y, A, b, args)
+    class(newton_test_integrator), intent(inout) :: this
+    class(ode_container), intent(inout) :: sys
+    real(real64), intent(in) :: h, x, y(:)
+    type(csr_matrix), intent(out) :: A
+    real(real64), intent(out) :: b(:)
+    class(*), intent(in), optional, target :: args
+    real(real64) :: dense(size(y),size(y))
+    integer :: i
+    call test_build_dense(this, sys, h, x, y, dense, b, args)
+    A = diag_to_csr([(dense(i,i), i = 1, size(y))])
+end subroutine
+
 function test_sparse_solver_workspace() result(rst)
     logical :: rst
     type(sparse_solver_workspace) :: work

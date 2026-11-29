@@ -511,7 +511,7 @@ Each family of integrators has its own README describing the available solvers a
 | [C API](src/C/README.md) | The C interface to the integrators, including callbacks, settings, results, and C examples. |
 
 ## Comparing Integrators
-Here's another example comparing the behavior of several integrators on the same Van der Pol problem illustrated in the previous example.  Each integrator is used in the same manner; only its declared type changes.  Calling `get_ode_results()` retrieves an `ode_results` container holding both the solution and an `ode_results_statistics` member named `statistics`.  This provides a more informative comparison than the number of stored solution points alone:
+Here's another example comparing the behavior of several integrators on the same Van der Pol problem illustrated in the previous example. Calling `get_ode_results()` retrieves an `ode_results` container holding both the solution and an `ode_results_statistics` member named `statistics`. This provides a more informative comparison than the number of stored solution points alone:
 
 - `statistics%successful_steps`: the number of successful integration steps.
 - `statistics%failed_steps`: the number of unsuccessful step attempts.
@@ -519,7 +519,7 @@ Here's another example comparing the behavior of several integrators on the same
 - `statistics%function_evaluations`: the number of RHS callback evaluations, including finite-difference and AD evaluations used to form Jacobians or partial time derivatives.
 - `statistics%matrix_factorizations`: the number of matrix factorizations, relevant to methods that solve linear systems.
 
-The following code solves the model with every integrator, retrieves each result, and repeats `runge_kutta_45` with a PI-type step-size controller. The print statements are omitted here; the complete source, including reporting, is in [comparison_example.f90](examples/comparison_example.f90).
+The following code solves the model with every integrator, repeats `runge_kutta_45` with a PI-type step-size controller, and compares the three dense BDF Newton schemes. The print statements are omitted here; the complete source, including reporting after each BDF solve, is in [comparison_example.f90](examples/comparison_example.f90).
 ```fortran
 program example
     use iso_fortran_env, only : real64
@@ -566,6 +566,7 @@ program example
 
     call integrator_8%solve(mdl, t, ic)
     s8 = integrator_8%get_ode_results()
+    ! Report s8 here: modified Newton is the default.
 
     call integrator_9%solve(mdl, t, ic)
     s9 = integrator_9%get_ode_results()
@@ -575,10 +576,22 @@ program example
     call integrator_2%set_step_size_control_parameter(0.1d0)
     call integrator_2%solve(mdl, t, ic)
     s2a = integrator_2%get_ode_results()
+
+    ! Repeat BDF with dense Broyden, then full Newton.
+    call integrator_8%clear_buffer()
+    call integrator_8%set_linear_solver_scheme(DIFFEQ_QUASI_NEWTON_SOLVE)
+    call integrator_8%solve(mdl, t, ic)
+    s8 = integrator_8%get_ode_results()
+    ! Report s8 before reusing it for the next run.
+
+    call integrator_8%clear_buffer()
+    call integrator_8%set_linear_solver_scheme(DIFFEQ_FULL_NEWTON_SOLVE)
+    call integrator_8%solve(mdl, t, ic)
+    s8 = integrator_8%get_ode_results()
 end program
 ```
 
-The complete example reports the following results:
+One run of the complete example reports the following results; numerical results and work counts may vary with the build and platform:
 
 ```txt
 RUNGE_KUTTA_23:
@@ -627,7 +640,21 @@ TSITOURAS 4/5:
     521 Successful Steps
     102 Failed Steps
     4362 Function Evaluations
-BDF:
+BDF (Modified Newton Iteration):
+    1595 Solution Points
+    1594 Successful Steps
+    57 Failed Steps
+    1651 Jacobian Evaluations
+    11494 Function Evaluations
+    1651 Matrix Factorizations
+BDF (Quasi-Newton Iteration):
+    1604 Solution Points
+    1603 Successful Steps
+    70 Failed Steps
+    16 Jacobian Evaluations
+    9818 Function Evaluations
+    16 Matrix Factorizations
+BDF (Full-Newton Iteration):
     1584 Solution Points
     1583 Successful Steps
     59 Failed Steps
@@ -645,7 +672,11 @@ Because the integration range is supplied as just its two end points, each solve
 
 Function evaluations and matrix factorizations make the cost comparison more informative because the work performed per step differs considerably from one method to the next.  Explicit Runge-Kutta methods evaluate the model at multiple stages; implicit methods may also form Jacobians, factor matrices, and iterate to convergence.  Comparing `function_evaluations` alongside step counts reveals how many model evaluations a method required, rather than inferring that work from its accepted steps.  The separate `matrix_factorizations` counter exposes work required to prepare linear systems for solution; it need not equal the number of Jacobian evaluations or successful steps.  These operations have different costs depending on the model, system size, and method, and the statistics do not measure elapsed time.  Fewer evaluations or factorizations therefore do not necessarily imply a shorter wall-clock time.
 
-For example, `rosenbrock` reports 1137 matrix factorizations but only 1100 Jacobian evaluations in this run.  The counters describe distinct operations rather than interchangeable estimates of implicit-solver work.  BDF happens to report equal Jacobian-evaluation and factorization counts here, whereas the Kennedy-Carpenter methods reuse a single Jacobian across many steps and refactor only when the step size changes; that equality should not be assumed for every method.
+For example, `rosenbrock` reports 1137 matrix factorizations but only 1100 Jacobian evaluations in this run. The counters describe distinct operations rather than interchangeable estimates of implicit-solver work. BDF happens to report equal Jacobian-evaluation and factorization counts in each run, whereas the Kennedy-Carpenter methods reuse a single Jacobian across many steps and refactor only when the step size changes; that equality should not be assumed for every method.
+
+For BDF, the default modified Newton method reuses its matrix within a corrector and refreshes it when progress falters. Dense Broyden also retains an approximation across correctors and applies rank-one updates; full Newton rebuilds at each iteration. In this run Broyden uses 16 Jacobian evaluations and factorizations, compared with 1651 for modified Newton and 3276 for full Newton, but takes more failed steps. Broyden's rank-one QR updates are work in addition to the reported factorizations. A failed Broyden attempt retries modified and then full Newton; modified Newton falls back to full Newton. Sparse Jacobians use modified or full Newton, not Broyden. These are counts for this particular problem, not a guarantee of relative speed or accuracy. See [Newton corrector schemes](src/multistep/README.md#newton-corrector-schemes) for details.
+
+These fallbacks apply only to the current corrector attempt: they do not change the selected scheme. The next attempt starts with that scheme again, even if the previous step was rejected; it does not wait for a run of successful steps. After a failed Broyden attempt, its cached approximation is discarded and rebuilt when Broyden is next tried. If all applicable corrector attempts fail, BDF rejects the step and retries with a smaller step size.
 
 With $\mu = 5$ the Van der Pol oscillator is only mildly stiff, so the explicit integrators remain competitive.  The low-order `runge_kutta_23` requires by far the most steps because its step size is limited by accuracy rather than by stability; the higher-order `tsitouras_54` and `runge_kutta_45` traverse the same interval in roughly a fifth as many steps.  The Kennedy-Carpenter methods accept the fewest steps of any integrator here, and `kennedy_carpenter_5` accepts the fewest of all, but each of those steps carries the cost of the Newton iteration noted above.  The implicit methods may accept fewer steps while doing more work per step than the explicit methods.
 
