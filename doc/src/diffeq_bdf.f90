@@ -90,8 +90,11 @@ module diffeq_bdf
             !! Step nodes and BDF coefficients, bounded by the maximum order.
         real(real64), private :: m_historyNodes(bdf_order_limit+1)
             !! Independent-variable nodes for the predictor polynomial.
-        real(real64), private, allocatable :: m_historyValues(:,:), m_historyDifferences(:,:)
+        real(real64), private, allocatable, dimension(:,:) :: m_historyValues
+        real(real64), private, allocatable, dimension(:,:) :: m_historyDifferences
             !! Predictor history and divided-difference scratch, resized with the system.
+        real(real64), private, allocatable, dimension(:) :: m_bdfRhs
+            !! Storage for the right-hand-side vector.
     contains
         procedure, public :: predictor => bdf_predictor
             !! Evaluates the predictor and forms the coefficients of the step.
@@ -99,6 +102,8 @@ module diffeq_bdf
             !! Builds the linearized system for the implicit corrector.
         procedure, public :: build_sparse_linear_system => bdf_build_sparse_linear_system
             !! Builds the sparse linearized system for the implicit corrector.
+        procedure, public :: evaluate_corrector_rhs => bdf_evaluate_corrector_rhs
+            !! Evaluates the negative BDF residual without evaluating a Jacobian.
         procedure, public :: prepare_for_solve => bdf_prepare_for_solve
         procedure, public :: get_maximum_supported_order => bdf_max_order
             !! Gets the highest order the method is permitted to use.
@@ -182,17 +187,19 @@ subroutine bdf_init_sparse_workspace(this, n)
         allocate(this%m_ydot(n), this%m_histTerm(n))
         this%m_massComputed = .false.
     end if
-    if (allocated(this%m_rhs)) then
-        if (size(this%m_rhs) /= n) deallocate(this%m_rhs)
+    if (allocated(this%m_bdfRhs)) then
+        if (size(this%m_bdfRhs) /= n) deallocate(this%m_bdfRhs)
     end if
-    if (.not.allocated(this%m_rhs)) allocate(this%m_rhs(n))
+    if (.not.allocated(this%m_bdfRhs)) allocate(this%m_bdfRhs(n))
 end subroutine
 
 ! ------------------------------------------------------------------------------
 subroutine bdf_prepare_for_solve(this)
+    !! Starts an integration with no cached mass matrix or Broyden factors.
     class(bdf), intent(inout) :: this
 
     this%m_massComputed = .false.
+    call this%reset_newton_matrix()
 end subroutine
 
 ! ------------------------------------------------------------------------------
@@ -355,31 +362,21 @@ subroutine bdf_build_linear_system(this, sys, h, x, y, A, b, args)
 
     ! Evaluate the model
     call sys%compute_jacobian(x, y, this%m_denseJac, args)
-    call sys%compute_rhs(x, y, this%m_rhs, args)
-    this%m_ydot = this%m_c0 * y + this%m_histTerm
     call this%log_jacobian_evaluation()
-    call this%log_function_evaluation()
     call this%log_function_evaluation(sys%get_jacobian_function_evaluations())
+    call this%evaluate_corrector_rhs(sys, h, x, y, b, args)
 
     ! Form the system.  Only the derivative of f contributes to the iteration
     ! matrix; the dependence of a state-dependent mass matrix upon y is
     ! neglected, which affects the rate of convergence but not the solution
     ! the iteration converges upon.
     if (sys%has_mass_matrix()) then
-        if (.not.this%m_massComputed .or. &
-            sys%get_is_mass_matrix_dependent()) &
-        then
-            call sys%compute_mass_matrix(x, y, this%m_mass, args)
-            this%m_massComputed = .true.
-        end if
         A = this%m_c0 * this%m_mass - this%m_denseJac
-        b = this%m_rhs - matmul(this%m_mass, this%m_ydot)
     else
         A = -this%m_denseJac
         do i = 1, n
             A(i,i) = A(i,i) + this%m_c0
         end do
-        b = this%m_rhs - this%m_ydot
     end if
 end subroutine
 
@@ -428,29 +425,72 @@ subroutine bdf_build_sparse_linear_system(this, sys, h, x, y, A, b, args)
     ! Evaluate the model
     call sys%compute_sparse_jacobian(x, y, jac, args = args)
     if (size(jac, 1) /= n .or. size(jac, 2) /= n) error stop DIFFEQ_MATRIX_SIZE_ERROR
-    call sys%compute_rhs(x, y, this%m_rhs, args)
-    this%m_ydot = this%m_c0 * y + this%m_histTerm
     call this%log_jacobian_evaluation()
-    call this%log_function_evaluation()
     call this%log_function_evaluation(sys%get_jacobian_function_evaluations())
+    call this%evaluate_corrector_rhs(sys, h, x, y, b, args)
 
     ! Form the system.  Only the derivative of f contributes to the iteration
     ! matrix; the dependence of a state-dependent mass matrix upon y is
     ! neglected, which affects the rate of convergence but not the solution
     ! the iteration converges upon.  A dense mass matrix has no sparse path.
     if (sys%has_sparse_mass_matrix()) then
-        if (.not.this%m_massComputed .or. &
-            sys%get_is_mass_matrix_dependent()) &
-        then
-            call sys%compute_sparse_mass_matrix(x, y, this%m_smass, args = args)
-            this%m_massComputed = .true.
-        end if
         A = this%m_c0 * this%m_smass - jac
-        b = this%m_rhs - matmul(this%m_smass, this%m_ydot)
     else
         if (sys%has_mass_matrix()) error stop DIFFEQ_INVALID_OPERATION_ERROR
         A = diag_to_csr([(this%m_c0, i = 1, n)]) - jac
-        b = this%m_rhs - this%m_ydot
+    end if
+end subroutine
+
+! ------------------------------------------------------------------------------
+subroutine bdf_evaluate_corrector_rhs(this, sys, h, x, y, b, args)
+    !! Computes the negative BDF corrector residual
+    !! \(b = f(x,y) - M(x,y)(c_0 y+s)\) without computing a Jacobian.
+    !! A state-dependent mass matrix is refreshed at each iterate even when
+    !! modified Newton is reusing its iteration matrix. A constant mass matrix
+    !! is cached until the next integration or workspace resize.
+    class(bdf), intent(inout) :: this
+        !! Integrator containing the current BDF coefficients and history.
+    class(ode_container), intent(inout) :: sys
+        !! Model being integrated.
+    real(real64), intent(in) :: h
+        !! Step size, already incorporated in the BDF coefficients.
+    real(real64), intent(in) :: x, y(:)
+        !! Evaluation point and current iterate.
+    real(real64), intent(out) :: b(:)
+        !! Negative residual, with one entry per equation.
+    class(*), intent(in), optional, target :: args
+        !! Optional model arguments.
+    integer :: n
+
+    n = size(y)
+    if (size(b) /= n) error stop DIFFEQ_ARRAY_SIZE_ERROR
+    if (sys%has_sparse_jacobian()) then
+        call this%initialize_sparse_workspace(n)
+    else
+        call this%initialize_workspace(n)
+    end if
+    call sys%compute_rhs(x, y, this%m_bdfRhs, args)
+    call this%log_function_evaluation()
+    this%m_ydot = this%m_c0 * y + this%m_histTerm
+    if (sys%has_sparse_jacobian()) then
+        if (sys%has_sparse_mass_matrix()) then
+            if (.not.this%m_massComputed .or. sys%get_is_mass_matrix_dependent()) then
+                call sys%compute_sparse_mass_matrix(x, y, this%m_smass, args = args)
+                this%m_massComputed = .true.
+            end if
+            b = this%m_bdfRhs - matmul(this%m_smass, this%m_ydot)
+        else
+            if (sys%has_mass_matrix()) error stop DIFFEQ_INVALID_OPERATION_ERROR
+            b = this%m_bdfRhs - this%m_ydot
+        end if
+    else if (sys%has_mass_matrix()) then
+        if (.not.this%m_massComputed .or. sys%get_is_mass_matrix_dependent()) then
+            call sys%compute_mass_matrix(x, y, this%m_mass, args)
+            this%m_massComputed = .true.
+        end if
+        b = this%m_bdfRhs - matmul(this%m_mass, this%m_ydot)
+    else
+        b = this%m_bdfRhs - this%m_ydot
     end if
 end subroutine
 

@@ -180,7 +180,7 @@ end subroutine
 
 ! ------------------------------------------------------------------------------
 subroutine dense_solve(this, b, x, info)
-    !! Solves the system most recently prepared by [[dense_factor]] without
+    !! Solves the system most recently prepared by dense_factor without
     !! allocating per-call scratch.
     !!
     !! When LU is selected, the solution is checked against the original
@@ -189,7 +189,7 @@ subroutine dense_solve(this, b, x, info)
     !! `sum(abs(A(i,:)))*maxval(abs(x)) + maxval(abs(b))`, the solve retries
     !! with DGELSY. The QR path uses epsilon as its relative rank threshold
     !! and returns a minimum-norm least-squares solution. Once a solve uses
-    !! this fallback, subsequent solves use QR until [[dense_factor]] is
+    !! this fallback, subsequent solves use QR until dense_factor is
     !! called again.
     !!
     !! `info` is zero on success, -1 when the workspace or right-hand side is
@@ -285,7 +285,7 @@ subroutine dense_qr_apply(this, b, x, info)
     !! Solves with a retained full-rank DGEQP3 factorization: applies Q^T,
     !! back-substitutes with R, and undoes the column permutation.
     class(dense_solver_workspace), intent(inout) :: this
-        !! Workspace holding a full-rank factorization from [[dense_qr_factor]].
+        !! Workspace holding a full-rank factorization from dense_qr_factor.
     real(real64), intent(in) :: b(:)
         !! Right-hand side.
     real(real64), intent(out) :: x(:)

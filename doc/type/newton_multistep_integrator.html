@@ -12,14 +12,29 @@
 
     <title>newton_multistep_integrator &ndash; DIFFEQ </title>
 
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet"
-          integrity="sha384-1BmE4kWBq78iYhFldvKuhfTAU6auU8tT94WrHftjDbrCEXSU1oBoqyl2QvZ6jIW3" crossorigin="anonymous">
-    <link href="../css/pygments.css" rel="stylesheet">
-    <link href="../css/font-awesome.min.css" rel="stylesheet">
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet"
+          integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"
+            integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
+    <!-- Font Awesome -->
+    <link href="../css/fontawesome.min.css" rel="stylesheet">
+    <link href="../css/brands.min.css" rel="stylesheet">
+    <link href="../css/regular.min.css" rel="stylesheet">
+    <link href="../css/solid.min.css" rel="stylesheet">
+    <link href="../css/v4-font-face.min.css" rel="stylesheet">
+    <link href="../css/v4-shims.min.css" rel="stylesheet">
+    <!-- MathJax -->
+    <script type="text/x-mathjax-config">
+      MathJax.Hub.Config({
+        TeX: { equationNumbers: { autoNumber: "AMS" } }
+      });
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/mathjax@2.7.9/MathJax.js?config=TeX-AMS-MML_HTMLorMML" async
+            integrity="sha256-DViIOMYdwlM/axqoGDPeUyf0urLoHMN4QACBKyB58Uw=" crossorigin="anonymous"></script>
+    <!-- Other scripts and stylesheets -->
     <link href="../css/local.css" rel="stylesheet">
-      <link  href="../tipuesearch/tipuesearch.css" rel="stylesheet">
-
-    <script src="https://code.jquery.com/jquery-3.7.1.min.js" integrity="sha256-/JqT3SQfawRcv/BIHPThkBvs0OEvtFFmqPF/lYI/Cxo=" crossorigin="anonymous"></script>
+    <link href="../css/pygments.css" rel="stylesheet">
     <script src="../js/svg-pan-zoom.min.js"></script>
   </head>
 
@@ -75,9 +90,8 @@
         <ul class="list-inline" style="margin-bottom:0px;display:inline">
 
             <li class="list-inline-item" id="statements"><i class="fa fa-list-ol"></i>
-              <a data-bs-toggle="tooltip"
-                 data-bs-placement="bottom" data-html="true"
-                 title="<p> 4.4% of total for derived types.</p>Including implementation: 737 statements,  7.8% of total for derived types.">22 statements</a>
+              <a data-bs-toggle="tooltip" data-bs-placement="bottom" data-bs-html="true"
+                 title="<p> 8.7% of total for derived types.</p>Including implementation: 777 statements,  8.2% of total for derived types.">46 statements</a>
             </li>
 
             <li class="list-inline-item" id="source-file">
@@ -98,9 +112,11 @@
     </div>
   </div>
   <script>
-    $(function () {
-    $('[data-bs-toggle="tooltip"]').tooltip()
-    })
+    // Enable Bootstrap tooltips
+    (function () {
+      const tooltipTriggerList = document.querySelectorAll('[data-bs-toggle="tooltip"]')
+      const tooltipList = [...tooltipTriggerList].map(tooltipTriggerEl => new bootstrap.Tooltip(tooltipTriggerEl))
+    })();
   </script>
 
   </div>
@@ -118,8 +134,6 @@
       <div id="vars-0" class="collapse">
         <div class="list-group list-group-flush">
             <a class="list-group-item" href="../type/newton_multistep_integrator.html#variable-event_solver">event_solver</a>
-            <a class="list-group-item" href="../type/newton_multistep_integrator.html#variable-m_dir">m_dir</a>
-            <a class="list-group-item" href="../type/newton_multistep_integrator.html#variable-m_rhs">m_rhs</a>
         </div>
       </div>
     </div>
@@ -147,31 +161,37 @@
       <div id="boundprocs-0" class="collapse">
         <div class="list-group list-group-flush">
             <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-append_to_buffer">append_to_buffer</a>
-            <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-build_linear_system">build_linear_system</a>
-            <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-build_sparse_linear_system">build_sparse_linear_system</a>
+            <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-build_linear_system~2">build_linear_system</a>
+            <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-build_sparse_linear_system~2">build_sparse_linear_system</a>
             <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-clear_buffer">clear_buffer</a>
             <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-compute_dense_output">compute_dense_output</a>
             <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-compute_error_norm~2">compute_error_norm</a>
             <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-copy_stored_derivative">copy_stored_derivative</a>
             <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-copy_stored_solution">copy_stored_solution</a>
-            <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-correct~2">correct</a>
+            <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-correct~3">correct</a>
             <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-estimate_inital_step_size">estimate_inital_step_size</a>
             <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-estimate_next_step_size">estimate_next_step_size</a>
+            <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-evaluate_corrector_rhs~2">evaluate_corrector_rhs</a>
             <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-evaluate_dense">evaluate_dense</a>
-            <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-evaluate_derivative">evaluate_derivative</a>
+            <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-evaluate_derivative~2">evaluate_derivative</a>
             <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-get_absolute_tolerance">get_absolute_tolerance</a>
             <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-get_allow_overshoot">get_allow_overshoot</a>
             <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-get_dense_interval">get_dense_interval</a>
             <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-get_dense_output_enabled">get_dense_output_enabled</a>
-            <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-get_error_constant">get_error_constant</a>
+            <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-get_error_constant~3">get_error_constant</a>
+            <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-get_jacobian_max_reuse">get_jacobian_max_reuse</a>
+            <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-get_jacobian_step_band">get_jacobian_step_band</a>
+            <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-get_linaer_solver_scheme">get_linaer_solver_scheme</a>
+            <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-get_linear_solver_scheme">get_linear_solver_scheme</a>
             <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-get_maximum_order">get_maximum_order</a>
             <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-get_maximum_step_size">get_maximum_step_size</a>
-            <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-get_maximum_supported_order">get_maximum_supported_order</a>
+            <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-get_maximum_supported_order~3">get_maximum_supported_order</a>
             <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-get_minimum_step_size">get_minimum_step_size</a>
-            <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-get_newton_step_limit~2">get_newton_step_limit</a>
-            <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-get_newton_tolerance~2">get_newton_tolerance</a>
+            <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-get_newton_refactor_ratio">get_newton_refactor_ratio</a>
+            <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-get_newton_step_limit">get_newton_step_limit</a>
+            <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-get_newton_tolerance">get_newton_tolerance</a>
             <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-get_ode_results">get_ode_results</a>
-            <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-get_order~5">get_order</a>
+            <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-get_order~4">get_order</a>
             <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-get_relative_tolerance">get_relative_tolerance</a>
             <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-get_solution">get_solution</a>
             <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-get_step_limit">get_step_limit</a>
@@ -181,7 +201,7 @@
             <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-get_stored_solution">get_stored_solution</a>
             <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-get_stored_step_count">get_stored_step_count</a>
             <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-get_stored_variable">get_stored_variable</a>
-            <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-get_truncation_constant">get_truncation_constant</a>
+            <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-get_truncation_constant~3">get_truncation_constant</a>
             <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-has_dense_output">has_dense_output</a>
             <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-interpolate~4">interpolate</a>
             <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-invalidate_dense_output">invalidate_dense_output</a>
@@ -191,23 +211,28 @@
             <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-log_matrix_factorization">log_matrix_factorization</a>
             <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-log_successful_step">log_successful_step</a>
             <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-newton_iteration">newton_iteration</a>
-            <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-predictor">predictor</a>
-            <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-prepare_for_solve">prepare_for_solve</a>
+            <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-predictor~3">predictor</a>
+            <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-prepare_for_solve~3">prepare_for_solve</a>
             <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-reset_history">reset_history</a>
+            <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-reset_newton_matrix">reset_newton_matrix</a>
             <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-set_absolute_tolerance~8">set_absolute_tolerance</a>
             <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-set_allow_overshoot">set_allow_overshoot</a>
             <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-set_dense_interval">set_dense_interval</a>
             <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-set_dense_output_enabled">set_dense_output_enabled</a>
+            <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-set_jacobian_max_reuse">set_jacobian_max_reuse</a>
+            <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-set_jacobian_step_band">set_jacobian_step_band</a>
+            <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-set_linear_solver_scheme">set_linear_solver_scheme</a>
             <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-set_maximum_order">set_maximum_order</a>
             <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-set_maximum_step_size">set_maximum_step_size</a>
             <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-set_minimum_step_size">set_minimum_step_size</a>
-            <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-set_newton_step_limit~2">set_newton_step_limit</a>
-            <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-set_newton_tolerance~2">set_newton_tolerance</a>
+            <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-set_newton_refactor_ratio">set_newton_refactor_ratio</a>
+            <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-set_newton_step_limit">set_newton_step_limit</a>
+            <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-set_newton_tolerance">set_newton_tolerance</a>
             <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-set_relative_tolerance~8">set_relative_tolerance</a>
             <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-set_step_limit">set_step_limit</a>
             <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-set_step_size_control_parameter">set_step_size_control_parameter</a>
             <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-set_step_size_factor">set_step_size_factor</a>
-            <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-solve~4">solve</a>
+            <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-solve~3">solve</a>
             <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-sparse_correct">sparse_correct</a>
             <a class="list-group-item" href="../type/newton_multistep_integrator.html#boundprocedure-sparse_newton_iteration">sparse_newton_iteration</a>
         </div>
@@ -223,8 +248,8 @@
     </div>
     
     <div class="col-md-9" id='text'>
-      <h2>
-        type, public, extends(<a href='multistep_integrator.html'>multistep_integrator</a>) :: newton_multistep_integrator</h2>
+      <h2 id="type-def-statement">
+        type, public, abstract, extends(<a href='multistep_integrator.html'>multistep_integrator</a>) :: newton_multistep_integrator</h2>
     <p>Defines the structure of a multi-step integrator whose corrector
 equation is solved by Newton iteration.</p>
 <p>Solving the corrector by Newton iteration requires a Jacobian, but
@@ -263,40 +288,6 @@ only as a factor within the iteration matrix.</p>
 event_function in the <a href="..\type\ode_container.html">ode_container</a> object.</p>
             </td>
         </tr>
-        <tr>
-            <td>
-              <span class="anchor" id="variable-m_dir"></span>
-              real(kind=real64),
-            </td>
-              <td>public,</td>
-            <td>
-              allocatable, dimension(:)
-            </td>
-            <td>::</td>
-            <td><strong>m_dir</strong></td>
-                <td></td>
-                <td></td>
-            <td>
-                <p>The solution direction vector.</p>
-            </td>
-        </tr>
-        <tr>
-            <td>
-              <span class="anchor" id="variable-m_rhs"></span>
-              real(kind=real64),
-            </td>
-              <td>public,</td>
-            <td>
-              allocatable, dimension(:)
-            </td>
-            <td>::</td>
-            <td><strong>m_rhs</strong></td>
-                <td></td>
-                <td></td>
-            <td>
-                <p>The right-hand-side vector for the Newton iteration.</p>
-            </td>
-        </tr>
     </tbody>
   </table>
 
@@ -317,14 +308,14 @@ event_function in the <a href="..\type\ode_container.html">ode_container</a> obj
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Appends the supplied solution point to the internal solution 
+        <div class="card-body">
+          
+          <p>Appends the supplied solution point to the internal solution 
 buffer.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private  subroutine oi_append_to_buffer(this, x, y)  
 </h3>
 
@@ -390,28 +381,28 @@ buffer.</p>
   </table>
 
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
           <div class="row">
               <div class="card mt-3">
     <div class="card-header codesum">
-      <span class="anchor" id="boundprocedure-build_linear_system"></span>
+      <span class="anchor" id="boundprocedure-build_linear_system~2"></span>
       <h3>
           procedure(<a href='..\interface\build_linearized_system.html'>build_linearized_system</a>), public, deferred, pass ::
   <strong>build_linear_system</strong>
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Builds the linearized system for the implicit corrector.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Builds the linearized system for the implicit corrector.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
      subroutine build_linearized_system(this, sys, h, x, y, A, b, args)  
 <small>Prototype</small></h3>
 
@@ -558,24 +549,24 @@ in and out of the differential equation subroutine.</p>
   </table>
 
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
           <div class="row">
               <div class="card mt-3">
     <div class="card-header codesum">
-      <span class="anchor" id="boundprocedure-build_sparse_linear_system"></span>
+      <span class="anchor" id="boundprocedure-build_sparse_linear_system~2"></span>
       <h3>
           procedure(<a href='..\interface\build_sparse_linearized_system.html'>build_sparse_linearized_system</a>), public, deferred, pass ::
   <strong>build_sparse_linear_system</strong>
         
       </h3>
     </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
      subroutine build_sparse_linearized_system(this, sys, h, x, y, A, b, args)  
 <small>Prototype</small></h3>
 
@@ -722,8 +713,8 @@ in and out of the differential equation subroutine.</p>
   </table>
 
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
@@ -737,13 +728,13 @@ in and out of the differential equation subroutine.</p>
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Clears the contents of the buffer.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Clears the contents of the buffer.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private  subroutine oi_clear_buffer(this)  
 </h3>
 
@@ -779,8 +770,8 @@ in and out of the differential equation subroutine.</p>
   </table>
 
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
@@ -794,9 +785,9 @@ in and out of the differential equation subroutine.</p>
         
       </h3>
     </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private  subroutine mi_dense_output(this, x, y)  
 </h3>
 
@@ -862,8 +853,8 @@ in and out of the differential equation subroutine.</p>
   </table>
 
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
@@ -877,13 +868,13 @@ in and out of the differential equation subroutine.</p>
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Computes the norm of the scaled error estimate.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Computes the norm of the scaled error estimate.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private pure function oi_estimate_error(this, y, yest, yerr) result(rst)  
 </h3>
 
@@ -972,8 +963,8 @@ equation.</p>
     </h4>
     <p>The norm of the scaled error.</p>
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
@@ -987,13 +978,13 @@ equation.</p>
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Copies a stored derivative into caller-owned storage.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Copies a stored derivative into caller-owned storage.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private pure subroutine mi_copy_stored_f(this, i, f)  
 </h3>
 
@@ -1059,8 +1050,8 @@ equation.</p>
   </table>
 
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
@@ -1074,13 +1065,13 @@ equation.</p>
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Copies a stored solution into caller-owned storage.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Copies a stored solution into caller-owned storage.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private pure subroutine mi_copy_stored_y(this, i, y)  
 </h3>
 
@@ -1146,37 +1137,36 @@ equation.</p>
   </table>
 
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
           <div class="row">
               <div class="card mt-3">
     <div class="card-header codesum">
-      <span class="anchor" id="boundprocedure-correct~2"></span>
+      <span class="anchor" id="boundprocedure-correct~3"></span>
       <h3>
           procedure, public ::
-  <strong>correct</strong> => mi_newton_iteration
+  <strong>correct</strong> => mi_newton_solver
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Performs the Newton iteration process.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
-    private  subroutine mi_newton_iteration(this, sys, h, x, ypred, ynew, converged, args)  
+        <div class="card-body">
+          
+          <p>Performs the Newton iteration process.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private  subroutine mi_newton_solver(this, sys, h, x, ypred, ynew, converged, args)  
 </h3>
 
-  <p>Performs the Newton iteration process.</p>
-<p>The iteration solves the implicit corrector equation supplied by
-build_linear_system.  That system is solved by means of a
-rank-revealing orthogonal factorization, so a singular mass matrix is
-tolerated provided the iteration matrix itself remains nonsingular, as
-is the case for an index-1 problem.</p>
+  <p>Solves the corrector using the configured iteration scheme.
+Dense Broyden falls back to modified Newton, then full Newton. Modified
+Newton falls back to full Newton. Each attempt starts at the predictor
+and has its own <code>get_newton_step_limit()</code> iteration budget. Sparse
+systems use modified Newton in place of Broyden, then full Newton.</p>
 
   <h4>Arguments</h4>
       <table class="table table-striped varlist">
@@ -1314,8 +1304,8 @@ out of the differential equation subroutine.</p>
   </table>
 
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
@@ -1329,13 +1319,13 @@ out of the differential equation subroutine.</p>
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Computes an estimate of an initial step size.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Computes an estimate of an initial step size.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private  subroutine oi_initial_step(this, sys, xo, xf, yo, fo, h, args)  
 </h3>
 
@@ -1477,8 +1467,8 @@ in and out of the differential equation subroutine.</p>
   </table>
 
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
@@ -1492,13 +1482,13 @@ in and out of the differential equation subroutine.</p>
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Estimates the next step size.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Estimates the next step size.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private  function oi_next_step(this, e, eold, h, x) result(rst)  
 </h3>
 
@@ -1601,8 +1591,157 @@ this variable is updated.</p>
     </h4>
     <p>The new step size estimate.</p>
 
-        </li>
-    </ul>
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-evaluate_corrector_rhs~2"></span>
+      <h3>
+          procedure, public ::
+  <strong>evaluate_corrector_rhs</strong> => mi_evaluate_corrector_rhs
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <p>Evaluates the negative corrector residual without changing factors.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private  subroutine mi_evaluate_corrector_rhs(this, sys, h, x, y, b, args)  
+</h3>
+
+  <p>Evaluates the negative corrector residual. Subclasses should override
+this to avoid evaluating a Jacobian when the iteration matrix is reused.
+The default uses the existing system builder for compatibility.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='newton_multistep_integrator.html'>newton_multistep_integrator</a>),
+            </td>
+<td>intent(inout)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                <p>Integrator supplying the corrector equation.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='ode_container.html'>ode_container</a>),
+            </td>
+<td>intent(inout)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>sys</strong></td>
+            <td>
+                <p>Model being integrated.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              real(kind=real64),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>h</strong></td>
+            <td>
+                <p>Current step size, evaluation point, and iterate.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              real(kind=real64),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>x</strong></td>
+            <td>
+                <p>Current step size, evaluation point, and iterate.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              real(kind=real64),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>y</strong>(:)</td>
+            <td>
+                <p>Current step size, evaluation point, and iterate.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              real(kind=real64),
+            </td>
+<td>intent(out)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>b</strong>(:)</td>
+            <td>
+                <p>Negative residual at the supplied iterate.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(*),
+            </td>
+<td>intent(in),</td>
+              <td>optional,</td>            <td>
+              target
+            </td>
+            <td>::</td>
+            <td><strong>args</strong></td>
+            <td>
+                <p>Optional model arguments.</p>
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+
+          </li>
+      </ul>
   </div>
 
           </div>
@@ -1616,13 +1755,13 @@ this variable is updated.</p>
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Evaluates the prepared step without advancing integration.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Evaluates the prepared step without advancing integration.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private  subroutine oi_evaluate_dense(this, x, y)  
 </h3>
 
@@ -1695,28 +1834,28 @@ equal the number of dependent variables in the prepared step.</p>
   </table>
 
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
           <div class="row">
               <div class="card mt-3">
     <div class="card-header codesum">
-      <span class="anchor" id="boundprocedure-evaluate_derivative"></span>
+      <span class="anchor" id="boundprocedure-evaluate_derivative~2"></span>
       <h3>
           procedure, public ::
   <strong>evaluate_derivative</strong> => mi_evaluate_derivative
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Evaluates the derivative stored in the solution history.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Evaluates the derivative stored in the solution history.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private  subroutine mi_evaluate_derivative(this, sys, x, y, dydx, args)  
 </h3>
 
@@ -1832,8 +1971,8 @@ of the differential equation subroutine.</p>
   </table>
 
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
@@ -1847,13 +1986,13 @@ of the differential equation subroutine.</p>
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Gets the absolute error tolerance.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Gets the absolute error tolerance.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private pure function oi_get_abs_tol(this, equation) result(rst)  
 </h3>
 
@@ -1909,8 +2048,8 @@ of the differential equation subroutine.</p>
     </h4>
     <p>The tolerance value.</p>
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
@@ -1924,14 +2063,14 @@ of the differential equation subroutine.</p>
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Gets a value determining if the solver is allowed to overshoot 
+        <div class="card-body">
+          
+          <p>Gets a value determining if the solver is allowed to overshoot 
 the final value in the integration range.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private pure function oi_get_allow_overshoot(this) result(rst)  
 </h3>
 
@@ -1975,8 +2114,8 @@ value in the integration range.</p>
 required final value; else, false thereby indicating the solver 
 cannot overshoot.</p>
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
@@ -1990,13 +2129,13 @@ cannot overshoot.</p>
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Gets the prepared step's start and end in integration order.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Gets the prepared step's start and end in integration order.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private  subroutine oi_get_dense_interval(this, x_start, x_end)  
 </h3>
 
@@ -2063,8 +2202,8 @@ An error stop occurs if no valid interpolant is available.</p>
   </table>
 
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
@@ -2078,13 +2217,13 @@ An error stop occurs if no valid interpolant is available.</p>
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Gets the explicit dense-output preparation setting.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Gets the explicit dense-output preparation setting.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private pure function oi_get_dense_enabled(this) result(rst)  
 </h3>
 
@@ -2127,28 +2266,28 @@ An error stop occurs if no valid interpolant is available.</p>
 false. This setting is independent of preparation required to
 produce values on a requested output grid.</p>
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
           <div class="row">
               <div class="card mt-3">
     <div class="card-header codesum">
-      <span class="anchor" id="boundprocedure-get_error_constant"></span>
+      <span class="anchor" id="boundprocedure-get_error_constant~3"></span>
       <h3>
           procedure(<a href='..\interface\multistep_error_constant.html'>multistep_error_constant</a>), public, deferred, pass ::
   <strong>get_error_constant</strong>
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Gets the error constant for the requested order.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Gets the error constant for the requested order.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     pure function multistep_error_constant(this, k) result(rst)  
 <small>Prototype</small></h3>
 
@@ -2206,8 +2345,262 @@ of the method at the requested order.</p>
     </h4>
     <p>The error constant.</p>
 
-        </li>
-    </ul>
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-get_jacobian_max_reuse"></span>
+      <h3>
+          procedure, public ::
+  <strong>get_jacobian_max_reuse</strong> => mi_get_jacobian_max_reuse
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <p>Gets the maximum number of corrector solves that reuse one matrix.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private pure function mi_get_jacobian_max_reuse(this) result(rst)  
+</h3>
+
+  <p>Gets the maximum number of corrector solves that may reuse one retained
+modified Newton iteration matrix.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='newton_multistep_integrator.html'>newton_multistep_integrator</a>),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                <p>The newton_multistep_integrator object.</p>
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+    <h4>
+    Return Value
+    <small>integer</small>
+    </h4>
+    <p>The maximum number of reuses.</p>
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-get_jacobian_step_band"></span>
+      <h3>
+          procedure, public ::
+  <strong>get_jacobian_step_band</strong> => mi_get_jacobian_step_band
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <p>Gets the relative step size change within which a matrix is reused.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private pure function mi_get_jacobian_step_band(this) result(rst)  
+</h3>
+
+  <p>Gets the relative step size change within which a retained modified
+Newton iteration matrix is reused across steps.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='newton_multistep_integrator.html'>newton_multistep_integrator</a>),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                <p>The newton_multistep_integrator object.</p>
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+    <h4>
+    Return Value
+    <small>real(kind=real64)</small>
+    </h4>
+    <p>The relative step size band.</p>
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-get_linaer_solver_scheme"></span>
+      <h3>
+          procedure, public ::
+  <strong>get_linaer_solver_scheme</strong> => mi_get_linear_solver_scheme
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <p>Compatibility alias for <code>get_linear_solver_scheme</code>.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private pure function mi_get_linear_solver_scheme(this) result(rst)  
+</h3>
+
+  <p>Gets the linear solver scheme utilized by the integrator.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='newton_multistep_integrator.html'>newton_multistep_integrator</a>),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                <p>The newton_multistep_integrator object.</p>
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+    <h4>
+    Return Value
+    <small>integer</small>
+    </h4>
+    <p>The solution scheme utilized.  It is one of the following constants:
+<code>DIFFEQ_FULL_NEWTON_SOLVE</code>, <code>DIFFEQ_QUASI_NEWTON_SOLVE</code>, or
+<code>DIFFEQ_MODIFIED_NEWTON_SOLVE</code>.</p>
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-get_linear_solver_scheme"></span>
+      <h3>
+          procedure, public ::
+  <strong>get_linear_solver_scheme</strong> => mi_get_linear_solver_scheme
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <p>Gets the nonlinear iteration scheme.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private pure function mi_get_linear_solver_scheme(this) result(rst)  
+</h3>
+
+  <p>Gets the linear solver scheme utilized by the integrator.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='newton_multistep_integrator.html'>newton_multistep_integrator</a>),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                <p>The newton_multistep_integrator object.</p>
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+    <h4>
+    Return Value
+    <small>integer</small>
+    </h4>
+    <p>The solution scheme utilized.  It is one of the following constants:
+<code>DIFFEQ_FULL_NEWTON_SOLVE</code>, <code>DIFFEQ_QUASI_NEWTON_SOLVE</code>, or
+<code>DIFFEQ_MODIFIED_NEWTON_SOLVE</code>.</p>
+
+          </li>
+      </ul>
   </div>
 
           </div>
@@ -2221,13 +2614,13 @@ of the method at the requested order.</p>
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Gets the upper limit on the order of the method.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Gets the upper limit on the order of the method.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private pure function mi_get_max_order(this) result(rst)  
 </h3>
 
@@ -2271,8 +2664,8 @@ supports.</p>
     </h4>
     <p>The order limit.</p>
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
@@ -2286,13 +2679,13 @@ supports.</p>
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Gets the magnitude of the maximum allowed step size.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Gets the magnitude of the maximum allowed step size.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private pure function oi_get_max_step(this) result(rst)  
 </h3>
 
@@ -2333,28 +2726,28 @@ supports.</p>
     </h4>
     <p>The step size limit.</p>
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
           <div class="row">
               <div class="card mt-3">
     <div class="card-header codesum">
-      <span class="anchor" id="boundprocedure-get_maximum_supported_order"></span>
+      <span class="anchor" id="boundprocedure-get_maximum_supported_order~3"></span>
       <h3>
           procedure(<a href='..\interface\multistep_integer_inquiry.html'>multistep_integer_inquiry</a>), public, deferred, pass ::
   <strong>get_maximum_supported_order</strong>
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Gets the highest order the method is permitted to use.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Gets the highest order the method is permitted to use.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     pure function multistep_integer_inquiry(this) result(rst)  
 <small>Prototype</small></h3>
 
@@ -2395,8 +2788,8 @@ supports.</p>
     </h4>
     <p>The requested value.</p>
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
@@ -2410,13 +2803,13 @@ supports.</p>
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Gets the magnitude of the minimum allowed step size.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Gets the magnitude of the minimum allowed step size.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private pure function oi_get_min_step(this) result(rst)  
 </h3>
 
@@ -2457,28 +2850,90 @@ supports.</p>
     </h4>
     <p>The step size limit.</p>
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
           <div class="row">
               <div class="card mt-3">
     <div class="card-header codesum">
-      <span class="anchor" id="boundprocedure-get_newton_step_limit~2"></span>
+      <span class="anchor" id="boundprocedure-get_newton_refactor_ratio"></span>
+      <h3>
+          procedure, public ::
+  <strong>get_newton_refactor_ratio</strong> => mi_get_newton_refactor_ratio
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <p>Gets the residual ratio that triggers a modified Newton refactor.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private pure function mi_get_newton_refactor_ratio(this) result(rst)  
+</h3>
+
+  <p>Gets the residual ratio that triggers a modified Newton refactor.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='newton_multistep_integrator.html'>newton_multistep_integrator</a>),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                <p>The newton_multistep_integrator object.</p>
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+    <h4>
+    Return Value
+    <small>real(kind=real64)</small>
+    </h4>
+    <p>The residual ratio.</p>
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-get_newton_step_limit"></span>
       <h3>
           procedure, public ::
   <strong>get_newton_step_limit</strong> => mi_get_newton_step_limit
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Gets the maximum number of Newton iterations allowed.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Gets the maximum number of Newton iterations allowed.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private pure function mi_get_newton_step_limit(this) result(rst)  
 </h3>
 
@@ -2519,33 +2974,33 @@ supports.</p>
     </h4>
     <p>The iteration limit.</p>
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
           <div class="row">
               <div class="card mt-3">
     <div class="card-header codesum">
-      <span class="anchor" id="boundprocedure-get_newton_tolerance~2"></span>
+      <span class="anchor" id="boundprocedure-get_newton_tolerance"></span>
       <h3>
           procedure, public ::
   <strong>get_newton_tolerance</strong> => mi_get_newton_tolerance
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Gets the Newton iteration convergence tolerance.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Gets the Newton iteration convergence tolerance.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private pure function mi_get_newton_tolerance(this) result(rst)  
 </h3>
 
-  <p>Gets the convergence tolerance on the Euclidean norm of the residual
-for the Newton iteration process.</p>
+  <p>Gets the convergence tolerance for the Newton update norm.
+Convergence requires <code>norm2(delta) &lt;= tolerance * max(1,norm2(y))</code>.</p>
 
   <h4>Arguments</h4>
       <table class="table table-striped varlist">
@@ -2582,8 +3037,8 @@ for the Newton iteration process.</p>
     </h4>
     <p>The convergence tolerance.</p>
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
@@ -2597,13 +3052,13 @@ for the Newton iteration process.</p>
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Returns the solution stored within an <a href="..\type\ode_results.html">ode_results</a> object.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Returns the solution stored within an <a href="..\type\ode_results.html">ode_results</a> object.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private pure function oi_get_ode_results(this) result(rst)  
 </h3>
 
@@ -2645,28 +3100,28 @@ The integrator retains the original copy.</p>
     </h4>
     <p>The <a href="..\type\ode_results.html">ode_results</a> container.</p>
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
           <div class="row">
               <div class="card mt-3">
     <div class="card-header codesum">
-      <span class="anchor" id="boundprocedure-get_order~5"></span>
+      <span class="anchor" id="boundprocedure-get_order~4"></span>
       <h3>
           procedure, public ::
   <strong>get_order</strong> => mi_get_order
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Gets the order currently in use.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Gets the order currently in use.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private pure function mi_get_order(this) result(rst)  
 </h3>
 
@@ -2709,8 +3164,8 @@ so it reports the order of the most recently attempted step.</p>
     </h4>
     <p>The order.</p>
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
@@ -2724,13 +3179,13 @@ so it reports the order of the most recently attempted step.</p>
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Gets the relative error tolerance.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Gets the relative error tolerance.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private pure function oi_get_rel_tol(this, equation) result(rst)  
 </h3>
 
@@ -2786,8 +3241,8 @@ so it reports the order of the most recently attempted step.</p>
     </h4>
     <p>The tolerance value.</p>
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
@@ -2801,13 +3256,13 @@ so it reports the order of the most recently attempted step.</p>
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Returns the solution computed by the integrator.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Returns the solution computed by the integrator.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private pure function oi_get_solution(this) result(rst)  
 </h3>
 
@@ -2853,8 +3308,8 @@ before this routine.</p>
     </h4>
     <p>The resulting solution matrix.</p>
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
@@ -2868,13 +3323,13 @@ before this routine.</p>
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Gets the limit on the number of integration steps.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Gets the limit on the number of integration steps.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private pure function oi_get_step_limit(this) result(rst)  
 </h3>
 
@@ -2916,8 +3371,8 @@ before the solver terminates.</p>
     </h4>
     <p>The step limit.</p>
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
@@ -2931,13 +3386,13 @@ before the solver terminates.</p>
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Gets the step size PI control parameter.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Gets the step size PI control parameter.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private pure function oi_get_control_parameter(this) result(rst)  
 </h3>
 
@@ -2986,8 +3441,8 @@ A good estimate for a starting point for this parameter is <script type="math/te
     </h4>
     <p>The control parameter.</p>
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
@@ -3001,13 +3456,13 @@ A good estimate for a starting point for this parameter is <script type="math/te
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Gets the step size safety factor.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Gets the step size safety factor.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private pure function oi_get_safety_factor(this) result(rst)  
 </h3>
 
@@ -3050,8 +3505,8 @@ where <script type="math/tex"> f_{s} </script> is this safety factor.</p>
     </h4>
     <p>The safety factor.</p>
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
@@ -3065,13 +3520,13 @@ where <script type="math/tex"> f_{s} </script> is this safety factor.</p>
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Gets a stored derivative vector.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Gets a stored derivative vector.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private pure function mi_get_stored_f(this, i) result(rst)  
 </h3>
 
@@ -3128,8 +3583,8 @@ recently accepted point.</p>
     </h4>
     <p>The stored derivative.</p>
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
@@ -3143,13 +3598,13 @@ recently accepted point.</p>
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Gets a stored solution vector.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Gets a stored solution vector.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private pure function mi_get_stored_y(this, i) result(rst)  
 </h3>
 
@@ -3206,8 +3661,8 @@ recently accepted point.</p>
     </h4>
     <p>The stored solution.</p>
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
@@ -3221,13 +3676,13 @@ recently accepted point.</p>
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Gets the number of solution points held in the history.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Gets the number of solution points held in the history.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private pure function mi_get_stored_count(this) result(rst)  
 </h3>
 
@@ -3269,8 +3724,8 @@ the history.</p>
     </h4>
     <p>The number of stored points.</p>
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
@@ -3284,13 +3739,13 @@ the history.</p>
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Gets a stored independent variable value.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Gets a stored independent variable value.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private pure function mi_get_stored_x(this, i) result(rst)  
 </h3>
 
@@ -3347,28 +3802,28 @@ denotes the most recently accepted point.</p>
     </h4>
     <p>The stored value.</p>
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
           <div class="row">
               <div class="card mt-3">
     <div class="card-header codesum">
-      <span class="anchor" id="boundprocedure-get_truncation_constant"></span>
+      <span class="anchor" id="boundprocedure-get_truncation_constant~3"></span>
       <h3>
           procedure(<a href='..\interface\multistep_error_constant.html'>multistep_error_constant</a>), public, deferred, pass ::
   <strong>get_truncation_constant</strong>
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Gets the truncation error constant for the requested order.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Gets the truncation error constant for the requested order.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     pure function multistep_error_constant(this, k) result(rst)  
 <small>Prototype</small></h3>
 
@@ -3426,8 +3881,8 @@ of the method at the requested order.</p>
     </h4>
     <p>The error constant.</p>
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
@@ -3441,13 +3896,13 @@ of the method at the requested order.</p>
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Tests whether a prepared accepted-step interpolant is available.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Tests whether a prepared accepted-step interpolant is available.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private pure function oi_has_dense_output(this) result(rst)  
 </h3>
 
@@ -3488,8 +3943,8 @@ of the method at the requested order.</p>
     </h4>
     <p>True if dense output is currently valid; otherwise, false.</p>
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
@@ -3503,13 +3958,13 @@ of the method at the requested order.</p>
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Interpolates the solution history to the requested point.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Interpolates the solution history to the requested point.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private  subroutine mi_interpolate(this, x, y)  
 </h3>
 
@@ -3581,8 +4036,8 @@ interpolation.</p>
   </table>
 
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
@@ -3596,13 +4051,13 @@ interpolation.</p>
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Invalidates the prepared interpolant before stepping or resetting.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Invalidates the prepared interpolant before stepping or resetting.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private  subroutine oi_invalidate_dense(this)  
 </h3>
 
@@ -3638,8 +4093,8 @@ interpolation.</p>
   </table>
 
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
@@ -3653,13 +4108,13 @@ interpolation.</p>
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Logs a failed integration step.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Logs a failed integration step.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private  subroutine oi_log_failed_step(this, n)  
 </h3>
 
@@ -3711,8 +4166,8 @@ supplied, this routine will log a single step.</p>
   </table>
 
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
@@ -3726,13 +4181,13 @@ supplied, this routine will log a single step.</p>
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Logs a function evaluation.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Logs a function evaluation.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private  subroutine oi_log_function_eval(this, n)  
 </h3>
 
@@ -3785,8 +4240,8 @@ function evaluation.</p>
   </table>
 
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
@@ -3800,13 +4255,13 @@ function evaluation.</p>
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Logs a Jacobian matrix evaluation.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Logs a Jacobian matrix evaluation.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private  subroutine oi_log_jacobian_eval(this, n)  
 </h3>
 
@@ -3859,8 +4314,8 @@ Jacobian evaluation.</p>
   </table>
 
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
@@ -3874,13 +4329,13 @@ Jacobian evaluation.</p>
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Logs a matrix factorization.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Logs a matrix factorization.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private  subroutine oi_log_matrix_factorization(this, n)  
 </h3>
 
@@ -3933,8 +4388,8 @@ factorization.</p>
   </table>
 
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
@@ -3948,13 +4403,13 @@ factorization.</p>
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Logs a successful integration step.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Logs a successful integration step.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private  subroutine oi_log_successful_step(this, n)  
 </h3>
 
@@ -4006,8 +4461,8 @@ supplied, this routine will log a single step.</p>
   </table>
 
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
@@ -4017,26 +4472,25 @@ supplied, this routine will log a single step.</p>
       <span class="anchor" id="boundprocedure-newton_iteration"></span>
       <h3>
           procedure, public ::
-  <strong>newton_iteration</strong> => mi_newton_iteration
+  <strong>newton_iteration</strong> => mi_newton_solver
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Performs the Newton iteration process.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
-    private  subroutine mi_newton_iteration(this, sys, h, x, ypred, ynew, converged, args)  
+        <div class="card-body">
+          
+          <p>Performs the Newton iteration process.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private  subroutine mi_newton_solver(this, sys, h, x, ypred, ynew, converged, args)  
 </h3>
 
-  <p>Performs the Newton iteration process.</p>
-<p>The iteration solves the implicit corrector equation supplied by
-build_linear_system.  That system is solved by means of a
-rank-revealing orthogonal factorization, so a singular mass matrix is
-tolerated provided the iteration matrix itself remains nonsingular, as
-is the case for an index-1 problem.</p>
+  <p>Solves the corrector using the configured iteration scheme.
+Dense Broyden falls back to modified Newton, then full Newton. Modified
+Newton falls back to full Newton. Each attempt starts at the predictor
+and has its own <code>get_newton_step_limit()</code> iteration budget. Sparse
+systems use modified Newton in place of Broyden, then full Newton.</p>
 
   <h4>Arguments</h4>
       <table class="table table-striped varlist">
@@ -4174,28 +4628,28 @@ out of the differential equation subroutine.</p>
   </table>
 
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
           <div class="row">
               <div class="card mt-3">
     <div class="card-header codesum">
-      <span class="anchor" id="boundprocedure-predictor"></span>
+      <span class="anchor" id="boundprocedure-predictor~3"></span>
       <h3>
           procedure(<a href='..\interface\predictor_step.html'>predictor_step</a>), public, deferred, pass ::
   <strong>predictor</strong>
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Evaluates the predictor.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Evaluates the predictor.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
      subroutine predictor_step(this, sys, h, x, y, f, yn, fn, args)  
 <small>Prototype</small></h3>
 
@@ -4361,28 +4815,28 @@ in and out of the differential equation subroutine.</p>
   </table>
 
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
           <div class="row">
               <div class="card mt-3">
     <div class="card-header codesum">
-      <span class="anchor" id="boundprocedure-prepare_for_solve"></span>
+      <span class="anchor" id="boundprocedure-prepare_for_solve~3"></span>
       <h3>
           procedure, public ::
   <strong>prepare_for_solve</strong> => mi_prepare_for_solve
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Prepares internal state for the beginning of an integration.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Prepares internal state for the beginning of an integration.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private  subroutine mi_prepare_for_solve(this)  
 </h3>
 
@@ -4423,8 +4877,8 @@ information.</p>
   </table>
 
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
@@ -4438,13 +4892,13 @@ information.</p>
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Clears the stored solution history.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Clears the stored solution history.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private  subroutine mi_reset_history(this)  
 </h3>
 
@@ -4481,8 +4935,66 @@ information.</p>
   </table>
 
 
-        </li>
-    </ul>
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-reset_newton_matrix"></span>
+      <h3>
+          procedure, public ::
+  <strong>reset_newton_matrix</strong> => mi_reset_newton_matrix
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <p>Invalidates the retained Broyden approximation.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private  subroutine mi_reset_newton_matrix(this)  
+</h3>
+
+  <p>Invalidates the retained Broyden approximation. Call before solving a
+different problem when using the corrector directly rather than solve.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='newton_multistep_integrator.html'>newton_multistep_integrator</a>),
+            </td>
+<td>intent(inout)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                <p>Integrator whose cached approximation is to be discarded.</p>
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+
+          </li>
+      </ul>
   </div>
 
           </div>
@@ -4496,9 +5008,9 @@ information.</p>
         
       </h3>
     </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private  subroutine oi_set_abs_tol(this, x)  
 </h3>
 
@@ -4549,9 +5061,9 @@ information.</p>
   </table>
 
 
-        </li>
-        <li class="list-group-item">
-                  <h3>
+          </li>
+          <li class="list-group-item">
+                    <h3>
     private  subroutine oi_set_abs_tols(this, x)  
 </h3>
 
@@ -4602,8 +5114,8 @@ information.</p>
   </table>
 
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
@@ -4617,14 +5129,14 @@ information.</p>
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Sets a value determining if the solver is allowed to overshoot 
+        <div class="card-body">
+          
+          <p>Sets a value determining if the solver is allowed to overshoot 
 the final value in the integration range.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private  subroutine oi_set_allow_overshoot(this, x)  
 </h3>
 
@@ -4678,8 +5190,8 @@ cannot overshoot.</p>
   </table>
 
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
@@ -4693,13 +5205,13 @@ cannot overshoot.</p>
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Implementation hook publishing a prepared accepted step.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Implementation hook publishing a prepared accepted step.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private  subroutine oi_set_dense_interval(this, x_start, x_end, n)  
 </h3>
 
@@ -4785,8 +5297,8 @@ are equal, or the state dimension is less than one.</p>
   </table>
 
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
@@ -4800,13 +5312,13 @@ are equal, or the state dimension is less than one.</p>
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Enables dense output on every accepted step (default: false).</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Enables dense output on every accepted step (default: false).</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private  subroutine oi_set_dense_enabled(this, enabled)  
 </h3>
 
@@ -4861,8 +5373,232 @@ requested solution values. Any previously prepared step is invalidated.</p>
   </table>
 
 
-        </li>
-    </ul>
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-set_jacobian_max_reuse"></span>
+      <h3>
+          procedure, public ::
+  <strong>set_jacobian_max_reuse</strong> => mi_set_jacobian_max_reuse
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <p>Sets the maximum number of corrector solves that reuse one matrix.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private  subroutine mi_set_jacobian_max_reuse(this, x)  
+</h3>
+
+  <p>Sets the maximum number of corrector solves that may reuse one retained
+modified Newton iteration matrix before it is rebuilt. Zero disables
+reuse across steps.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='newton_multistep_integrator.html'>newton_multistep_integrator</a>),
+            </td>
+<td>intent(inout)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                <p>The newton_multistep_integrator object.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              integer,
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>x</strong></td>
+            <td>
+                <p>The maximum number of reuses, expected to be nonnegative.</p>
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-set_jacobian_step_band"></span>
+      <h3>
+          procedure, public ::
+  <strong>set_jacobian_step_band</strong> => mi_set_jacobian_step_band
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <p>Sets the relative step size change within which a matrix is reused.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private  subroutine mi_set_jacobian_step_band(this, x)  
+</h3>
+
+  <p>Sets the relative step size change within which a retained modified
+Newton iteration matrix is reused. A matrix is reused when
+<code>abs(h - h_built) &lt;= band * abs(h_built)</code>. Larger values reuse the
+matrix more often at the cost of slower convergence.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='newton_multistep_integrator.html'>newton_multistep_integrator</a>),
+            </td>
+<td>intent(inout)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                <p>The newton_multistep_integrator object.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              real(kind=real64),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>x</strong></td>
+            <td>
+                <p>The relative step size band, expected to be nonnegative.</p>
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-set_linear_solver_scheme"></span>
+      <h3>
+          procedure, public ::
+  <strong>set_linear_solver_scheme</strong> => mi_set_linear_solver_scheme
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <p>Sets the nonlinear iteration scheme.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private  subroutine mi_set_linear_solver_scheme(this, x)  
+</h3>
+
+  <p>Sets the linear solver scheme utilized by the integrator.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='newton_multistep_integrator.html'>newton_multistep_integrator</a>),
+            </td>
+<td>intent(inout)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                <p>The newton_multistep_integrator object.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              integer,
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>x</strong></td>
+            <td>
+                <p>The solution scheme utilized.  It is one of the following constants:
+<code>DIFFEQ_FULL_NEWTON_SOLVE</code>, <code>DIFFEQ_QUASI_NEWTON_SOLVE</code>, or
+<code>DIFFEQ_MODIFIED_NEWTON_SOLVE</code>. Any other value selects modified
+Newton. Changing the scheme also discards cached Broyden factors.</p>
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+
+          </li>
+      </ul>
   </div>
 
           </div>
@@ -4876,13 +5612,13 @@ requested solution values. Any previously prepared step is invalidated.</p>
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Sets the upper limit on the order of the method.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Sets the upper limit on the order of the method.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private  subroutine mi_set_max_order(this, x)  
 </h3>
 
@@ -4934,8 +5670,8 @@ requested solution values. Any previously prepared step is invalidated.</p>
   </table>
 
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
@@ -4949,13 +5685,13 @@ requested solution values. Any previously prepared step is invalidated.</p>
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Sets the magnitude of the maximum allowed step size.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Sets the magnitude of the maximum allowed step size.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private  subroutine oi_set_max_step(this, x)  
 </h3>
 
@@ -5006,8 +5742,8 @@ requested solution values. Any previously prepared step is invalidated.</p>
   </table>
 
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
@@ -5021,13 +5757,13 @@ requested solution values. Any previously prepared step is invalidated.</p>
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Sets the magnitude of the minimum allowed step size.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Sets the magnitude of the minimum allowed step size.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private  subroutine oi_set_min_step(this, x)  
 </h3>
 
@@ -5078,28 +5814,103 @@ requested solution values. Any previously prepared step is invalidated.</p>
   </table>
 
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
           <div class="row">
               <div class="card mt-3">
     <div class="card-header codesum">
-      <span class="anchor" id="boundprocedure-set_newton_step_limit~2"></span>
+      <span class="anchor" id="boundprocedure-set_newton_refactor_ratio"></span>
+      <h3>
+          procedure, public ::
+  <strong>set_newton_refactor_ratio</strong> => mi_set_newton_refactor_ratio
+        
+      </h3>
+    </div>
+        <div class="card-body">
+          
+          <p>Sets the residual ratio that triggers a modified Newton refactor.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private  subroutine mi_set_newton_refactor_ratio(this, x)  
+</h3>
+
+  <p>Sets the residual ratio that triggers a modified Newton refactor. A
+refactor occurs when the residual norm is not below this fraction of the
+previous residual norm. Smaller values refactor more often; values near
+1 keep the iteration matrix longer.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='newton_multistep_integrator.html'>newton_multistep_integrator</a>),
+            </td>
+<td>intent(inout)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                <p>The newton_multistep_integrator object.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              real(kind=real64),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>x</strong></td>
+            <td>
+                <p>The residual ratio, expected to lie in the interval (0, 1].</p>
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+
+          </li>
+      </ul>
+  </div>
+
+          </div>
+          <div class="row">
+              <div class="card mt-3">
+    <div class="card-header codesum">
+      <span class="anchor" id="boundprocedure-set_newton_step_limit"></span>
       <h3>
           procedure, public ::
   <strong>set_newton_step_limit</strong> => mi_set_newton_step_limit
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Sets the maximum number of Newton iterations allowed.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Sets the maximum number of Newton iterations allowed.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private  subroutine mi_set_newton_step_limit(this, x)  
 </h3>
 
@@ -5150,33 +5961,32 @@ requested solution values. Any previously prepared step is invalidated.</p>
   </table>
 
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
           <div class="row">
               <div class="card mt-3">
     <div class="card-header codesum">
-      <span class="anchor" id="boundprocedure-set_newton_tolerance~2"></span>
+      <span class="anchor" id="boundprocedure-set_newton_tolerance"></span>
       <h3>
           procedure, public ::
   <strong>set_newton_tolerance</strong> => mi_set_newton_tolerance
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Sets the Newton iteration convergence tolerance.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Sets the Newton iteration convergence tolerance.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private  subroutine mi_set_newton_tolerance(this, x)  
 </h3>
 
-  <p>Sets the convergence tolerance on the Euclidean norm of the residual
-for the Newton iteration process.</p>
+  <p>Sets the convergence tolerance for the Newton update norm.</p>
 
   <h4>Arguments</h4>
       <table class="table table-striped varlist">
@@ -5223,8 +6033,8 @@ for the Newton iteration process.</p>
   </table>
 
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
@@ -5238,9 +6048,9 @@ for the Newton iteration process.</p>
         
       </h3>
     </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private  subroutine oi_set_rel_tol(this, x)  
 </h3>
 
@@ -5291,9 +6101,9 @@ for the Newton iteration process.</p>
   </table>
 
 
-        </li>
-        <li class="list-group-item">
-                  <h3>
+          </li>
+          <li class="list-group-item">
+                    <h3>
     private  subroutine oi_set_rel_tols(this, x)  
 </h3>
 
@@ -5344,8 +6154,8 @@ for the Newton iteration process.</p>
   </table>
 
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
@@ -5359,13 +6169,13 @@ for the Newton iteration process.</p>
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Sets the limit on the number of integration steps.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Sets the limit on the number of integration steps.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private  subroutine oi_set_step_limit(this, x)  
 </h3>
 
@@ -5417,8 +6227,8 @@ before the solver terminates.</p>
   </table>
 
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
@@ -5432,13 +6242,13 @@ before the solver terminates.</p>
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Sets the step size PI control parameter.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Sets the step size PI control parameter.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private  subroutine oi_set_control_parameter(this, x)  
 </h3>
 
@@ -5497,8 +6307,8 @@ A good estimate for a starting point for this parameter is <script type="math/te
   </table>
 
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
@@ -5512,13 +6322,13 @@ A good estimate for a starting point for this parameter is <script type="math/te
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Sets the step size safety factor.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Sets the step size safety factor.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private  subroutine oi_set_safety_factor(this, x)  
 </h3>
 
@@ -5571,28 +6381,28 @@ where <script type="math/tex"> f_{s} </script> is this safety factor.</p>
   </table>
 
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
           <div class="row">
               <div class="card mt-3">
     <div class="card-header codesum">
-      <span class="anchor" id="boundprocedure-solve~4"></span>
+      <span class="anchor" id="boundprocedure-solve~3"></span>
       <h3>
           procedure, public ::
   <strong>solve</strong> => mi_ode_solver
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Solves the supplied system of ODE's.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
+        <div class="card-body">
+          
+          <p>Solves the supplied system of ODE's.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
     private  subroutine mi_ode_solver(this, sys, x, iv, store_iv, args)  
 </h3>
 
@@ -5717,8 +6527,8 @@ in and out of the differential equation subroutine.</p>
   </table>
 
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
@@ -5728,23 +6538,23 @@ in and out of the differential equation subroutine.</p>
       <span class="anchor" id="boundprocedure-sparse_correct"></span>
       <h3>
           procedure, public ::
-  <strong>sparse_correct</strong> => mi_sparse_newton_iteration
+  <strong>sparse_correct</strong> => mi_sparse_newton_solver
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Performs the Newton iteration process for sparse systems.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
-    private  subroutine mi_sparse_newton_iteration(this, sys, h, x, ypred, ynew, converged, args)  
+        <div class="card-body">
+          
+          <p>Performs the Newton iteration process for sparse systems.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private  subroutine mi_sparse_newton_solver(this, sys, h, x, ypred, ynew, converged, args)  
 </h3>
 
-  <p>Performs the Newton iteration process for sparse systems.</p>
-<p>The iteration solves the implicit corrector equation supplied by
-build_linear_system.</p>
+  <p>Dispatches sparse modified or full Newton. Broyden is dense-only:
+selecting it for a sparse Jacobian starts with modified Newton instead.
+A failed modified attempt restarts full Newton at the predictor.</p>
 
   <h4>Arguments</h4>
       <table class="table table-striped varlist">
@@ -5769,7 +6579,7 @@ build_linear_system.</p>
             <td>::</td>
             <td><strong>this</strong></td>
             <td>
-                <p>The newton_multistep_integrator object.</p>
+                <p>Integrator supplying the sparse corrector equation.</p>
             </td>
         </tr>
         <tr>
@@ -5784,7 +6594,7 @@ build_linear_system.</p>
             <td>::</td>
             <td><strong>sys</strong></td>
             <td>
-                <p>The ode_container object containing the ODE's to integrate.</p>
+                <p>Model with a sparse Jacobian.</p>
             </td>
         </tr>
         <tr>
@@ -5799,7 +6609,7 @@ build_linear_system.</p>
             <td>::</td>
             <td><strong>h</strong></td>
             <td>
-                <p>The current step size.</p>
+                <p>Step size, starting point, and predicted solution.</p>
             </td>
         </tr>
         <tr>
@@ -5814,7 +6624,7 @@ build_linear_system.</p>
             <td>::</td>
             <td><strong>x</strong></td>
             <td>
-                <p>The current value of the independent variable.</p>
+                <p>Step size, starting point, and predicted solution.</p>
             </td>
         </tr>
         <tr>
@@ -5822,14 +6632,14 @@ build_linear_system.</p>
               <span class="anchor" ></span>
               real(kind=real64),
             </td>
-<td>intent(in),</td>
+<td>intent(in)</td>
               <td></td>            <td>
-              dimension(:)
+              
             </td>
             <td>::</td>
-            <td><strong>ypred</strong></td>
+            <td><strong>ypred</strong>(:)</td>
             <td>
-                <p>The N-element array containing the predicted values at x + h.</p>
+                <p>Step size, starting point, and predicted solution.</p>
             </td>
         </tr>
         <tr>
@@ -5837,14 +6647,14 @@ build_linear_system.</p>
               <span class="anchor" ></span>
               real(kind=real64),
             </td>
-<td>intent(out),</td>
+<td>intent(out)</td>
               <td></td>            <td>
-              dimension(:)
+              
             </td>
             <td>::</td>
-            <td><strong>ynew</strong></td>
+            <td><strong>ynew</strong>(:)</td>
             <td>
-                <p>The new estimate of the dependent variables.</p>
+                <p>Corrected solution from the last attempt.</p>
             </td>
         </tr>
         <tr>
@@ -5859,7 +6669,7 @@ build_linear_system.</p>
             <td>::</td>
             <td><strong>converged</strong></td>
             <td>
-                <p>True if the Newton iteration process converged; else, false.</p>
+                <p>True if the selected solver or its fallback converged.</p>
             </td>
         </tr>
         <tr>
@@ -5874,16 +6684,15 @@ build_linear_system.</p>
             <td>::</td>
             <td><strong>args</strong></td>
             <td>
-                <p>An optional argument that can be used to pass information in and
-out of the differential equation subroutine.</p>
+                <p>Optional model arguments.</p>
             </td>
         </tr>
     </tbody>
   </table>
 
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
@@ -5893,23 +6702,23 @@ out of the differential equation subroutine.</p>
       <span class="anchor" id="boundprocedure-sparse_newton_iteration"></span>
       <h3>
           procedure, public ::
-  <strong>sparse_newton_iteration</strong> => mi_sparse_newton_iteration
+  <strong>sparse_newton_iteration</strong> => mi_sparse_newton_solver
         
       </h3>
     </div>
-      <div class="card-body">
-        
-        <p>Performs the Newton iteration process for sparse systems.</p>
-      </div>
-    <ul class="list-group">
-        <li class="list-group-item">
-                  <h3>
-    private  subroutine mi_sparse_newton_iteration(this, sys, h, x, ypred, ynew, converged, args)  
+        <div class="card-body">
+          
+          <p>Performs the Newton iteration process for sparse systems.</p>
+        </div>
+      <ul class="list-group">
+          <li class="list-group-item">
+                    <h3>
+    private  subroutine mi_sparse_newton_solver(this, sys, h, x, ypred, ynew, converged, args)  
 </h3>
 
-  <p>Performs the Newton iteration process for sparse systems.</p>
-<p>The iteration solves the implicit corrector equation supplied by
-build_linear_system.</p>
+  <p>Dispatches sparse modified or full Newton. Broyden is dense-only:
+selecting it for a sparse Jacobian starts with modified Newton instead.
+A failed modified attempt restarts full Newton at the predictor.</p>
 
   <h4>Arguments</h4>
       <table class="table table-striped varlist">
@@ -5934,7 +6743,7 @@ build_linear_system.</p>
             <td>::</td>
             <td><strong>this</strong></td>
             <td>
-                <p>The newton_multistep_integrator object.</p>
+                <p>Integrator supplying the sparse corrector equation.</p>
             </td>
         </tr>
         <tr>
@@ -5949,7 +6758,7 @@ build_linear_system.</p>
             <td>::</td>
             <td><strong>sys</strong></td>
             <td>
-                <p>The ode_container object containing the ODE's to integrate.</p>
+                <p>Model with a sparse Jacobian.</p>
             </td>
         </tr>
         <tr>
@@ -5964,7 +6773,7 @@ build_linear_system.</p>
             <td>::</td>
             <td><strong>h</strong></td>
             <td>
-                <p>The current step size.</p>
+                <p>Step size, starting point, and predicted solution.</p>
             </td>
         </tr>
         <tr>
@@ -5979,7 +6788,7 @@ build_linear_system.</p>
             <td>::</td>
             <td><strong>x</strong></td>
             <td>
-                <p>The current value of the independent variable.</p>
+                <p>Step size, starting point, and predicted solution.</p>
             </td>
         </tr>
         <tr>
@@ -5987,14 +6796,14 @@ build_linear_system.</p>
               <span class="anchor" ></span>
               real(kind=real64),
             </td>
-<td>intent(in),</td>
+<td>intent(in)</td>
               <td></td>            <td>
-              dimension(:)
+              
             </td>
             <td>::</td>
-            <td><strong>ypred</strong></td>
+            <td><strong>ypred</strong>(:)</td>
             <td>
-                <p>The N-element array containing the predicted values at x + h.</p>
+                <p>Step size, starting point, and predicted solution.</p>
             </td>
         </tr>
         <tr>
@@ -6002,14 +6811,14 @@ build_linear_system.</p>
               <span class="anchor" ></span>
               real(kind=real64),
             </td>
-<td>intent(out),</td>
+<td>intent(out)</td>
               <td></td>            <td>
-              dimension(:)
+              
             </td>
             <td>::</td>
-            <td><strong>ynew</strong></td>
+            <td><strong>ynew</strong>(:)</td>
             <td>
-                <p>The new estimate of the dependent variables.</p>
+                <p>Corrected solution from the last attempt.</p>
             </td>
         </tr>
         <tr>
@@ -6024,7 +6833,7 @@ build_linear_system.</p>
             <td>::</td>
             <td><strong>converged</strong></td>
             <td>
-                <p>True if the Newton iteration process converged; else, false.</p>
+                <p>True if the selected solver or its fallback converged.</p>
             </td>
         </tr>
         <tr>
@@ -6039,16 +6848,15 @@ build_linear_system.</p>
             <td>::</td>
             <td><strong>args</strong></td>
             <td>
-                <p>An optional argument that can be used to pass information in and
-out of the differential equation subroutine.</p>
+                <p>Optional model arguments.</p>
             </td>
         </tr>
     </tbody>
   </table>
 
 
-        </li>
-    </ul>
+          </li>
+      </ul>
   </div>
 
           </div>
@@ -6063,40 +6871,21 @@ out of the differential equation subroutine.</p>
     <footer>
       <div class="container">
         <div class="row justify-content-between">
-          <div class="col"><p>DIFFEQ was developed by Jason Christopherson<br>&copy; 2026 
+          <div class="col">
+            <p>
+              DIFFEQ
+ was developed by Jason Christopherson<br>              &copy; 2026 
 </p>
           </div>
           <div class="col">
             <p class="text-end">
               Documentation generated by
               <a href="https://github.com/Fortran-FOSS-Programmers/ford">FORD</a>
- on 2026-11-27 13:34              </p>
+ on 2026-12-01 12:24 -0600             </p>
           </div>
         </div>
         <br>
       </div> <!-- /container -->
     </footer>
-
-    <!-- Bootstrap core JavaScript -->
-    <!-- Placed at the end of the document so the pages load faster -->
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"
-            integrity="sha384-ka7Sk0Gln4gmtz2MlQnikT1wXgYsOg+OMhuP+IlRH9sENBO0LRn5q+8nbTov4+1p" crossorigin="anonymous"></script>    
-
-    <!-- MathJax JavaScript
-             ================================================== -->
-             <!-- Placed at the end of the document so the pages load faster -->
-        <script type="text/x-mathjax-config">
-          MathJax.Hub.Config({
-          TeX: { extensions: ['AMSmath.js','AMSsymbols.js','noErrors.js','noUndefined.js'], equationNumbers: { autoNumber: 'AMS' } },
-          jax: ['input/TeX','input/MathML','output/HTML-CSS'],
-          extensions: ['tex2jax.js','mml2jax.js','MathMenu.js','MathZoom.js']
-          });
-        </script>
-        <script src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/2.7.1/MathJax.js?config=TeX-AMS-MML_HTMLorMML"></script>
-
-          <script src="../tipuesearch/tipuesearch_content.js"></script>
-          <script src="../tipuesearch/tipuesearch_set.js"></script>
-          <script src="../tipuesearch/tipuesearch.js"></script>
-
   </body>
 </html>
