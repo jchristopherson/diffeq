@@ -648,12 +648,12 @@ BDF (Modified Newton Iteration):
     10075 Function Evaluations
     261 Matrix Factorizations
 BDF (Quasi-Newton Iteration):
-    1604 Solution Points
-    1603 Successful Steps
-    70 Failed Steps
-    16 Jacobian Evaluations
-    9818 Function Evaluations
-    16 Matrix Factorizations
+    1593 Solution Points
+    1592 Successful Steps
+    62 Failed Steps
+    18 Jacobian Evaluations
+    9662 Function Evaluations
+    18 Matrix Factorizations
 BDF (Full-Newton Iteration):
     1584 Solution Points
     1583 Successful Steps
@@ -674,7 +674,7 @@ Function evaluations and matrix factorizations make the cost comparison more inf
 
 For example, `rosenbrock` reports 1137 matrix factorizations but only 1100 Jacobian evaluations in this run. The counters describe distinct operations rather than interchangeable estimates of implicit-solver work. BDF happens to report equal Jacobian-evaluation and factorization counts in each run, whereas the Kennedy-Carpenter methods reuse a single Jacobian across many steps and refactor only when the step size changes; that equality should not be assumed for every method.
 
-For BDF, the default modified Newton method reuses its matrix within a corrector and refreshes it when progress falters. Dense Broyden also retains an approximation across correctors and applies rank-one updates; full Newton rebuilds at each iteration. In this run Broyden uses 16 Jacobian evaluations and factorizations, compared with 261 for modified Newton and 3276 for full Newton, but takes more failed steps. Broyden's rank-one QR updates are work in addition to the reported factorizations. A failed Broyden attempt retries modified and then full Newton; modified Newton falls back to full Newton. Sparse Jacobians use modified or full Newton, not Broyden. These are counts for this particular problem, not a guarantee of relative speed or accuracy. See [Newton corrector schemes](src/multistep/README.md#newton-corrector-schemes) for details.
+For BDF, the default modified Newton method reuses its matrix within a corrector and refreshes it when progress falters. Dense Broyden also retains an approximation across correctors and applies rank-one updates; full Newton rebuilds at each iteration. In this run Broyden uses 18 Jacobian evaluations and factorizations, compared with 261 for modified Newton and 3276 for full Newton, but takes more failed steps. Broyden's rank-one QR updates are work in addition to the reported factorizations. A failed Broyden attempt retries modified and then full Newton; modified Newton falls back to full Newton. Sparse Jacobians use modified or full Newton, not Broyden. These are counts for this particular problem, not a guarantee of relative speed or accuracy. See [Newton corrector schemes](src/multistep/README.md#newton-corrector-schemes) for details.
 
 These fallbacks apply only to the current corrector attempt: they do not change the selected scheme. The next attempt starts with that scheme again, even if the previous step was rejected; it does not wait for a run of successful steps. After a failed Broyden attempt, its cached approximation is discarded and rebuilt when Broyden is next tried. If all applicable corrector attempts fail, BDF rejects the step and retries with a smaller step size.
 
