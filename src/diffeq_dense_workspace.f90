@@ -23,11 +23,14 @@ module diffeq_dense_workspace
     !! \|b\|_\infty)\). A rejected LU uses LAPACK DGELSY's
     !! rank-revealing complete orthogonal factorization and minimum-norm
     !! least-squares solution, with epsilon as the relative rank threshold.
-    !! No factors are reused after a new matrix is set. A workspace must not
+    !! A full-rank QR path is factored once with DGEQP3 and reused by later
+    !! solves of the same matrix; rank-deficient systems use DGELSY each time.
+    !! Factors are discarded when a new matrix is set. A workspace must not
     !! be used concurrently by multiple solves.
     use iso_fortran_env, only : real64
     use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
-    use lapack, only : dgetrf, dgetrs, dgelsy
+    use blas, only : dtrsv
+    use lapack, only : dgetrf, dgetrs, dgelsy, dgeqp3, dormqr
     implicit none
     private
     public :: dense_solver_workspace
@@ -52,10 +55,16 @@ module diffeq_dense_workspace
             !! Original matrix, LU factors, and disposable QR input.
         real(real64), allocatable :: rhs(:), work(:), condition_work(:)
             !! QR right-hand side, LAPACK work, and condition-estimation work.
+        real(real64), allocatable :: tau(:)
+            !! Householder scalars of the retained QR factorization.
         integer, allocatable :: pivots(:), qr_pivots(:), condition_iwork(:)
             !! LU pivots, QR column pivots, and condition-estimation work.
         logical :: use_qr = .true.
             !! True if the current matrix requires the rank-revealing path.
+        logical :: qr_factored = .false.
+            !! True once the current matrix has been factored by DGEQP3.
+        logical :: qr_full_rank = .false.
+            !! True if the retained DGEQP3 factorization has full rank.
         logical :: ready = .false.
             !! True only after a successful factorization request.
     contains
@@ -66,47 +75,72 @@ module diffeq_dense_workspace
     end type
 
 contains
+! ------------------------------------------------------------------------------
 subroutine dense_factor(this, matrix, info, qr_only)
-    !! Initializes or resizes scratch storage and prepares the supplied matrix.
-    !! `info` is zero on success, including when QR fallback is selected.
+    !! Stores a new square coefficient matrix and prepares it for solving.
+    !! Previous factors are invalidated at the start of every call. Scratch
+    !! buffers are allocated on the first call and reused while the dimension
+    !! remains unchanged.
+    !!
+    !! By default, the routine computes a pivoted LU factorization and
+    !! estimates its reciprocal one-norm condition number. Singular,
+    !! non-finite, or numerically ill-conditioned LU factors select the
+    !! rank-revealing QR path instead. Set `qr_only` to true to select that
+    !! path without attempting LU.
+    !!
+    !! `info` is zero when the workspace is ready, including when QR is
+    !! selected. Invalid matrix dimensions or non-finite entries return -1;
+    !! otherwise, a nonzero LAPACK status is returned if factorization or
+    !! condition estimation fails. Failure of the initial DGELSY workspace
+    !! query is treated as an unrecoverable internal error and stops execution.
     class(dense_solver_workspace), intent(inout) :: this
         !! Workspace whose previous matrix and factors are invalidated.
     real(real64), intent(in) :: matrix(:,:)
-        !! Nonempty, finite square coefficient matrix.
+        !! Nonempty, finite square coefficient matrix to store and prepare.
     integer, intent(out) :: info
-        !! Zero on success, otherwise a LAPACK or invalid-input status.
+        !! Zero on success, -1 for invalid input, or a nonzero LAPACK status.
     logical, intent(in), optional :: qr_only
-        !! If true, retain QR least-squares behavior even for nonsingular matrices.
+        !! If true, always use the rank-revealing QR solve for this matrix.
     integer :: n, j, rank, lwork
     real(real64) :: anorm, rcond, query(1)
 
+    ! A failed attempt must not leave the previous system available to solve.
     this%ready = .false.
+    this%qr_factored = .false.
     n = size(matrix,1)
     info = -1
     if (n < 1 .or. size(matrix,2) /= n) return
     if (.not.all(ieee_is_finite(matrix))) return
+
+    ! Keep allocated work arrays when possible; their sizes depend only on n.
     if (allocated(this%pivots)) then
         if (size(this%pivots) /= n) deallocate(this%matrix, this%factors, this%qr, &
-            this%rhs, this%work, this%condition_work, this%pivots, &
+            this%rhs, this%work, this%condition_work, this%tau, this%pivots, &
             this%qr_pivots, this%condition_iwork)
     end if
+
     if (.not.allocated(this%pivots)) then
         allocate(this%matrix(n,n), this%factors(n,n), this%qr(n,n), this%rhs(n), &
-            this%pivots(n), this%qr_pivots(n), this%condition_work(4*n), &
+            this%tau(n), this%pivots(n), this%qr_pivots(n), this%condition_work(4*n), &
             this%condition_iwork(n))
+
+        ! Query DGELSY once so subsequent solves need no workspace allocation.
+        ! The work array also serves DGEQP3 and DORMQR, which need 3n+1 and n.
         this%qr = 0.0d0
         this%rhs = 0.0d0
         this%qr_pivots = 0
         call dgelsy(n, n, 1, this%qr, n, this%rhs, n, this%qr_pivots, &
             epsilon(1.0d0), rank, query, -1, info)
         if (info /= 0 .or. .not.ieee_is_finite(query(1))) error stop "DGELSY workspace query failed"
-        lwork = max(1, ceiling(query(1)))
+        lwork = max(3*n + 1, ceiling(query(1)))
         allocate(this%work(lwork))
     end if
     this%matrix = matrix
     this%use_qr = .false.
     if (present(qr_only)) this%use_qr = qr_only
     info = 0
+
+    ! Skip LU and condition estimation when QR was explicitly requested.
     if (this%use_qr) then
         this%ready = .true.
         return
@@ -137,23 +171,39 @@ subroutine dense_factor(this, matrix, info, qr_only)
     call dgecon('1', n, this%factors, n, anorm, rcond, &
         this%condition_work, this%condition_iwork, info)
     if (info /= 0) return
+
+    ! LU is accepted only when its estimated reciprocal condition exceeds eps.
     this%use_qr = .not.ieee_is_finite(rcond)
     if (ieee_is_finite(rcond)) this%use_qr = rcond <= epsilon(1.0d0)
     this%ready = .true.
 end subroutine
 
+! ------------------------------------------------------------------------------
 subroutine dense_solve(this, b, x, info)
-    !! Solves the current system without allocating per-call scratch.
-    !! LU solutions must satisfy a scaled backward-error check; otherwise
-    !! DGELSY computes a rank-revealing minimum-norm least-squares solution.
+    !! Solves the system most recently prepared by dense_factor without
+    !! allocating per-call scratch.
+    !!
+    !! When LU is selected, the solution is checked against the original
+    !! matrix. If it is non-finite or its infinity-norm residual exceeds
+    !! `100*epsilon*scale`, where `scale` is the maximum row-wise value of
+    !! `sum(abs(A(i,:)))*maxval(abs(x)) + maxval(abs(b))`, the solve retries
+    !! with DGELSY. The QR path uses epsilon as its relative rank threshold
+    !! and returns a minimum-norm least-squares solution. Once a solve uses
+    !! this fallback, subsequent solves use QR until dense_factor is
+    !! called again.
+    !!
+    !! `info` is zero on success, -1 when the workspace or right-hand side is
+    !! invalid (including a non-finite right-hand side or result), or a
+    !! nonzero LAPACK status when the underlying solve fails.
     class(dense_solver_workspace), intent(inout) :: this
         !! Workspace previously prepared by `factor`.
     real(real64), intent(in) :: b(:)
         !! Finite right-hand side with one entry per matrix row.
     real(real64), intent(out) :: x(:)
-        !! Solution, with one entry per matrix column.
+        !! Solution, with one entry per matrix column; valid only on success.
     integer, intent(out) :: info
-        !! Zero on success, otherwise a LAPACK or invalid-input status.
+        !! Zero on success, -1 for invalid input or non-finite output, or a
+        !! nonzero LAPACK status.
     integer :: n, i, rank
     real(real64) :: error_norm, scale
     logical :: fallback
@@ -170,6 +220,7 @@ subroutine dense_solve(this, b, x, info)
         if (info /= 0) return
         fallback = .not.all(ieee_is_finite(x))
         if (.not.fallback) then
+            ! Test the computed solution against the stored, unfactored matrix.
             error_norm = 0.0d0
             scale = maxval(abs(b))
             do i = 1, n
@@ -180,16 +231,80 @@ subroutine dense_solve(this, b, x, info)
             if (.not.fallback) fallback = error_norm > 100.0d0 * epsilon(1.0d0) * scale
         end if
     end if
+
     if (fallback) then
+        ! DGELSY may recover a stable least-squares solution when LU is poor.
         this%use_qr = .true.
-        this%qr = this%matrix
-        this%rhs = b
-        this%qr_pivots = 0
-        call dgelsy(n, n, 1, this%qr, n, this%rhs, n, this%qr_pivots, &
-            epsilon(1.0d0), rank, this%work, size(this%work), info)
+        info = 0
+        if (.not.this%qr_factored) call dense_qr_factor(this, info)
         if (info /= 0) return
-        x = this%rhs
+        if (this%qr_full_rank) then
+            call dense_qr_apply(this, b, x, info)
+            if (info /= 0) return
+        else
+            this%qr = this%matrix
+            this%rhs = b
+            this%qr_pivots = 0
+            call dgelsy(n, n, 1, this%qr, n, this%rhs, n, this%qr_pivots, &
+                epsilon(1.0d0), rank, this%work, size(this%work), info)
+            if (info /= 0) return
+            x = this%rhs
+        end if
         if (.not.all(ieee_is_finite(x))) info = -1
     end if
 end subroutine
+
+! ------------------------------------------------------------------------------
+subroutine dense_qr_factor(this, info)
+    !! Computes the column-pivoted QR factorization of the stored matrix and
+    !! records whether it is full rank. The rank test declares a column
+    !! deficient when |R(j,j)| <= epsilon*|R(1,1)|.
+    class(dense_solver_workspace), intent(inout) :: this
+        !! Workspace whose stored matrix is factored.
+    integer, intent(out) :: info
+        !! Zero on success, or the nonzero DGEQP3 status.
+    integer :: n, j
+
+    n = size(this%pivots)
+    this%qr = this%matrix
+    this%qr_pivots = 0
+    call dgeqp3(n, n, this%qr, n, this%qr_pivots, this%tau, this%work, size(this%work), info)
+    if (info /= 0) return
+    this%qr_full_rank = .true.
+    do j = 1, n
+        if (abs(this%qr(j,j)) <= epsilon(1.0d0) * abs(this%qr(1,1))) then
+            this%qr_full_rank = .false.
+            exit
+        end if
+    end do
+    this%qr_factored = .true.
+end subroutine
+
+! ------------------------------------------------------------------------------
+subroutine dense_qr_apply(this, b, x, info)
+    !! Solves with a retained full-rank DGEQP3 factorization: applies Q^T,
+    !! back-substitutes with R, and undoes the column permutation.
+    class(dense_solver_workspace), intent(inout) :: this
+        !! Workspace holding a full-rank factorization from dense_qr_factor.
+    real(real64), intent(in) :: b(:)
+        !! Right-hand side.
+    real(real64), intent(out) :: x(:)
+        !! Solution of the stored system.
+    integer, intent(out) :: info
+        !! Zero on success, or a nonzero LAPACK status.
+    integer :: n, j
+
+    n = size(b)
+    x = b
+    call dormqr('L', 'T', n, 1, n, this%qr, n, this%tau, x, n, this%work, &
+        size(this%work), info)
+    if (info /= 0) return
+    this%rhs = x
+    call dtrsv('U', 'N', 'N', n, this%qr, n, this%rhs, 1)
+    do j = 1, n
+        x(this%qr_pivots(j)) = this%rhs(j)
+    end do
+end subroutine
+
+! ------------------------------------------------------------------------------
 end module

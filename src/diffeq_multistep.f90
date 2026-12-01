@@ -41,10 +41,12 @@ module diffeq_multistep
     !! get_error_constant, and get_truncation_constant.  Methods whose
     !! corrector equation is solved by Newton iteration should extend
     !! newton_multistep_integrator, which supplies that corrector.
-    use iso_fortran_env
+    use iso_fortran_env, only : real64
+    use ieee_arithmetic, only : ieee_is_finite
     use diffeq_base
     use diffeq_errors
-    use linalg, only : csr_matrix
+    use linalg, only : csr_matrix, qr_factor, rank1_update, qr_rank1_update, &
+        solve_triangular_system
     use diffeq_dense_workspace, only : dense_solver_workspace
     use diffeq_sparse_workspace, only : sparse_solver_workspace
     implicit none
@@ -59,10 +61,20 @@ module diffeq_multistep
     public :: multistep_error_constant
     public :: newton_divided_differences
     public :: evaluate_newton_polynomial
+    public :: DIFFEQ_FULL_NEWTON_SOLVE
+    public :: DIFFEQ_QUASI_NEWTON_SOLVE
+    public :: DIFFEQ_MODIFIED_NEWTON_SOLVE
 
     real(real64), parameter :: min_error = 1.0d-10
         ! A floor applied to scaled error norms so that step size ratios remain
         ! finite when a step is essentially exact.
+
+    integer, parameter :: DIFFEQ_FULL_NEWTON_SOLVE = 100
+        !! Rebuild and refactor the Newton matrix at every iteration.
+    integer, parameter :: DIFFEQ_QUASI_NEWTON_SOLVE = 101
+        !! Dense Broyden iteration, followed by modified and full Newton if needed.
+    integer, parameter :: DIFFEQ_MODIFIED_NEWTON_SOLVE = 102
+        !! Reuse the Newton matrix until convergence slows; the default.
 
     type, extends(ode_integrator), abstract :: multistep_integrator
         !! Defines the structure of a multi-step integrator.
@@ -160,29 +172,60 @@ module diffeq_multistep
         integer, private :: m_newtonIterLimit = 12
             !! The limit on the number of Newton iterations allowed.
         real(real64), private :: m_newtonTolerance = 1.0d-8
-            !! The convergence tolerance on the Euclidean norm of the residual
-            !! for the Newton iteration process.
+            !! Relative tolerance for the Euclidean norm of the Newton update.
+        real(real64), private :: m_refactorRatio = 0.9d0
+            !! Modified Newton rebuilds the iteration matrix when the residual
+            !! norm is no longer below this fraction of the previous residual.
+        real(real64), private :: m_jacStepBand = 0.3d0
+            !! The relative change in step size within which a retained
+            !! modified Newton iteration matrix is reused across steps.
+        integer, private :: m_jacMaxReuse = 20
+            !! The maximum number of corrector solves that may reuse one
+            !! retained modified Newton iteration matrix.
+        real(real64), private :: m_jacStep = 0.0d0
+            !! The step size used to form the retained iteration matrix.
+        integer, private :: m_jacOrder = 0
+            !! The order used to form the retained iteration matrix.
+        integer, private :: m_jacReuses = 0
+            !! The number of corrector solves that have reused the retained matrix.
+        logical, private :: m_jacReady = .false.
+            !! True while the retained modified Newton matrix can be reused.
         type(csr_matrix), private :: m_jac
             !! The sparse Jacobian matrix workspace.
         type(sparse_solver_workspace), private :: m_sparseSolver
             !! Reusable sparse Newton factorization and iteration scratch.
         type(dense_solver_workspace), private :: m_denseSolver
             !! Reusable dense rank-revealing Newton solver.
-        real(real64), private, allocatable :: m_denseA(:,:), m_denseRhs(:), m_denseDelta(:)
+        real(real64), private, allocatable:: m_denseA(:,:), m_denseRhs(:), &
+            m_denseDelta(:)
             !! Dense Newton matrix, residual, and update storage.
-        real(real64), allocatable, dimension(:) :: m_rhs
+        real(real64), private, allocatable, dimension(:) :: m_rhs
             !! The right-hand-side vector for the Newton iteration.
-        real(real64), allocatable, dimension(:) :: m_dir
+        real(real64), private, allocatable, dimension(:) :: m_dir
             !! The solution direction vector.
+        real(real64), private, allocatable, dimension(:) :: m_denseDeltaRhs
+            !! Transformed right-hand side for the Broyden QR solve.
+        real(real64), private, allocatable, dimension(:) :: m_denseRhsOld
+            !! The previous right-hand-side for the Quasi-Newton iteration.
+        real(real64), private, allocatable, dimension(:) :: m_s
+            !! The Quasi-Newton update vector.
+        real(real64), private, allocatable :: m_broydenQ(:,:), m_broydenR(:,:)
+            !! QR factors of the retained dense Broyden approximation.
+        logical, private :: m_broydenReady = .false.
+            !! True while the retained approximation can be reused.
+        integer, private :: m_solveType = DIFFEQ_MODIFIED_NEWTON_SOLVE
+            !! The Newton iteration scheme.
     contains
         procedure(build_linearized_system), public, pass, deferred :: &
             build_linear_system
             !! Builds the linearized system for the implicit corrector.
         procedure(build_sparse_linearized_system), public, pass, deferred :: &
             build_sparse_linear_system
-        procedure, public :: correct => mi_newton_iteration
+        procedure, public :: evaluate_corrector_rhs => mi_evaluate_corrector_rhs
+            !! Evaluates the negative corrector residual without changing factors.
+        procedure, public :: correct => mi_newton_solver
             !! Performs the Newton iteration process.
-        procedure, public :: newton_iteration => mi_newton_iteration
+        procedure, public :: newton_iteration => mi_newton_solver
             !! Performs the Newton iteration process.
         procedure, public :: get_newton_step_limit => mi_get_newton_step_limit
             !! Gets the maximum number of Newton iterations allowed.
@@ -192,12 +235,32 @@ module diffeq_multistep
             !! Gets the Newton iteration convergence tolerance.
         procedure, public :: set_newton_tolerance => mi_set_newton_tolerance
             !! Sets the Newton iteration convergence tolerance.
+        procedure, public :: get_newton_refactor_ratio => mi_get_newton_refactor_ratio
+            !! Gets the residual ratio that triggers a modified Newton refactor.
+        procedure, public :: set_newton_refactor_ratio => mi_set_newton_refactor_ratio
+            !! Sets the residual ratio that triggers a modified Newton refactor.
+        procedure, public :: get_jacobian_step_band => mi_get_jacobian_step_band
+            !! Gets the relative step size change within which a matrix is reused.
+        procedure, public :: set_jacobian_step_band => mi_set_jacobian_step_band
+            !! Sets the relative step size change within which a matrix is reused.
+        procedure, public :: get_jacobian_max_reuse => mi_get_jacobian_max_reuse
+            !! Gets the maximum number of corrector solves that reuse one matrix.
+        procedure, public :: set_jacobian_max_reuse => mi_set_jacobian_max_reuse
+            !! Sets the maximum number of corrector solves that reuse one matrix.
         procedure, private :: allocate_sparse_workspace => mi_alloc_sparse_workspace
             !! Allocates workspace for the sparse Newton solution.
-        procedure, public :: sparse_correct => mi_sparse_newton_iteration
+        procedure, public :: sparse_correct => mi_sparse_newton_solver
             !! Performs the Newton iteration process for sparse systems.
-        procedure, public :: sparse_newton_iteration => mi_sparse_newton_iteration
+        procedure, public :: sparse_newton_iteration => mi_sparse_newton_solver
             !! Performs the Newton iteration process for sparse systems.
+        procedure, public :: get_linear_solver_scheme => mi_get_linear_solver_scheme
+            !! Gets the nonlinear iteration scheme.
+        procedure, public :: get_linaer_solver_scheme => mi_get_linear_solver_scheme
+            !! Compatibility alias for `get_linear_solver_scheme`.
+        procedure, public :: set_linear_solver_scheme => mi_set_linear_solver_scheme
+            !! Sets the nonlinear iteration scheme.
+        procedure, public :: reset_newton_matrix => mi_reset_newton_matrix
+            !! Invalidates the retained Broyden approximation.
     end type
 
     interface
@@ -369,8 +432,8 @@ end subroutine
 
 ! ------------------------------------------------------------------------------
 pure function mi_get_newton_tolerance(this) result(rst)
-    !! Gets the convergence tolerance on the Euclidean norm of the residual
-    !! for the Newton iteration process.
+    !! Gets the convergence tolerance for the Newton update norm.
+    !! Convergence requires `norm2(delta) <= tolerance * max(1,norm2(y))`.
     class(newton_multistep_integrator), intent(in) :: this
         !! The newton_multistep_integrator object.
     real(real64) :: rst
@@ -380,8 +443,7 @@ end function
 
 ! --------------------
 subroutine mi_set_newton_tolerance(this, x)
-    !! Sets the convergence tolerance on the Euclidean norm of the residual
-    !! for the Newton iteration process.
+    !! Sets the convergence tolerance for the Newton update norm.
     class(newton_multistep_integrator), intent(inout) :: this
         !! The newton_multistep_integrator object.
     real(real64), intent(in) :: x
@@ -390,14 +452,123 @@ subroutine mi_set_newton_tolerance(this, x)
 end subroutine
 
 ! ------------------------------------------------------------------------------
-subroutine mi_newton_iteration(this, sys, h, x, ypred, ynew, converged, args)
-    !! Performs the Newton iteration process.
-    !!
-    !! The iteration solves the implicit corrector equation supplied by
-    !! build_linear_system.  That system is solved by means of a
-    !! rank-revealing orthogonal factorization, so a singular mass matrix is
-    !! tolerated provided the iteration matrix itself remains nonsingular, as
-    !! is the case for an index-1 problem.
+pure function mi_get_newton_refactor_ratio(this) result(rst)
+    !! Gets the residual ratio that triggers a modified Newton refactor.
+    class(newton_multistep_integrator), intent(in) :: this
+        !! The newton_multistep_integrator object.
+    real(real64) :: rst
+        !! The residual ratio.
+    rst = this%m_refactorRatio
+end function
+
+! --------------------
+subroutine mi_set_newton_refactor_ratio(this, x)
+    !! Sets the residual ratio that triggers a modified Newton refactor. A
+    !! refactor occurs when the residual norm is not below this fraction of the
+    !! previous residual norm. Smaller values refactor more often; values near
+    !! 1 keep the iteration matrix longer.
+    class(newton_multistep_integrator), intent(inout) :: this
+        !! The newton_multistep_integrator object.
+    real(real64), intent(in) :: x
+        !! The residual ratio, expected to lie in the interval (0, 1].
+    this%m_refactorRatio = x
+end subroutine
+
+! ------------------------------------------------------------------------------
+pure function mi_get_jacobian_step_band(this) result(rst)
+    !! Gets the relative step size change within which a retained modified
+    !! Newton iteration matrix is reused across steps.
+    class(newton_multistep_integrator), intent(in) :: this
+        !! The newton_multistep_integrator object.
+    real(real64) :: rst
+        !! The relative step size band.
+    rst = this%m_jacStepBand
+end function
+
+! --------------------
+subroutine mi_set_jacobian_step_band(this, x)
+    !! Sets the relative step size change within which a retained modified
+    !! Newton iteration matrix is reused. A matrix is reused when
+    !! `abs(h - h_built) <= band * abs(h_built)`. Larger values reuse the
+    !! matrix more often at the cost of slower convergence.
+    class(newton_multistep_integrator), intent(inout) :: this
+        !! The newton_multistep_integrator object.
+    real(real64), intent(in) :: x
+        !! The relative step size band, expected to be nonnegative.
+    this%m_jacStepBand = x
+end subroutine
+
+! ------------------------------------------------------------------------------
+pure function mi_get_jacobian_max_reuse(this) result(rst)
+    !! Gets the maximum number of corrector solves that may reuse one retained
+    !! modified Newton iteration matrix.
+    class(newton_multistep_integrator), intent(in) :: this
+        !! The newton_multistep_integrator object.
+    integer :: rst
+        !! The maximum number of reuses.
+    rst = this%m_jacMaxReuse
+end function
+
+! --------------------
+subroutine mi_set_jacobian_max_reuse(this, x)
+    !! Sets the maximum number of corrector solves that may reuse one retained
+    !! modified Newton iteration matrix before it is rebuilt. Zero disables
+    !! reuse across steps.
+    class(newton_multistep_integrator), intent(inout) :: this
+        !! The newton_multistep_integrator object.
+    integer, intent(in) :: x
+        !! The maximum number of reuses, expected to be nonnegative.
+    this%m_jacMaxReuse = x
+end subroutine
+
+! ------------------------------------------------------------------------------
+pure logical function mi_can_reuse_jacobian(this, h) result(rst)
+    !! Determines whether the retained modified Newton iteration matrix was
+    !! formed for a step size and order close enough to the current ones.
+    class(newton_multistep_integrator), intent(in) :: this
+        !! The newton_multistep_integrator object.
+    real(real64), intent(in) :: h
+        !! The current step size.
+    rst = this%m_jacReady .and. this%m_jacOrder == this%m_order .and. &
+        this%m_jacReuses < this%m_jacMaxReuse
+    if (rst) rst = abs(h - this%m_jacStep) <= this%m_jacStepBand * abs(this%m_jacStep)
+end function
+
+! ------------------------------------------------------------------------------
+subroutine mi_update_jacobian_state(this, h, modified, converged, factored)
+    !! Records the step size and order of a newly factored modified Newton
+    !! matrix. The retained matrix is discarded after a failed attempt or a
+    !! full Newton solve, which rebuilds the matrix at every iteration.
+    class(newton_multistep_integrator), intent(inout) :: this
+        !! The newton_multistep_integrator object.
+    real(real64), intent(in) :: h
+        !! The step size used by the corrector.
+    logical, intent(in) :: modified
+        !! True if the corrector used modified Newton.
+    logical, intent(in) :: converged
+        !! True if the corrector converged.
+    logical, intent(in) :: factored
+        !! True if the corrector formed and factored a new matrix.
+    if (modified .and. converged) then
+        if (factored) then
+            this%m_jacReady = .true.
+            this%m_jacStep = h
+            this%m_jacOrder = this%m_order
+            this%m_jacReuses = 0
+        end if
+    else
+        this%m_jacReady = .false.
+    end if
+end subroutine
+
+! ------------------------------------------------------------------------------
+subroutine mi_newton_iteration(this, sys, h, x, ypred, ynew, converged, modified, args)
+    !! Runs dense full or modified Newton from the supplied predictor.
+    !! Modified Newton retains the factors until the residual fails to shrink
+    !! by the ratio set by `set_newton_refactor_ratio` (default 0.9), then
+    !! rebuilds at the current iterate. Factors also persist across steps while
+    !! the step size and order stay within the limits set by
+    !! `set_jacobian_step_band` and `set_jacobian_max_reuse`.
     class(newton_multistep_integrator), intent(inout) :: this
         !! The newton_multistep_integrator object.
     class(ode_container), intent(inout) :: sys
@@ -412,65 +583,180 @@ subroutine mi_newton_iteration(this, sys, h, x, ypred, ynew, converged, args)
         !! The new estimate of the dependent variables.
     logical, intent(out) :: converged
         !! True if the Newton iteration process converged; else, false.
+    logical, intent(in) :: modified
+        !! True to reuse the iteration matrix while convergence is satisfactory.
     class(*), intent(in), optional, target :: args
         !! An optional argument that can be used to pass information in and
         !! out of the differential equation subroutine.
 
     ! Local Variables
     integer :: i, n, nmax, flag
-    real(real64) :: tol
-
-    ! Dispatch to the sparse iteration when the user has supplied a sparse
-    ! Jacobian.  The dense path is otherwise unchanged.
-    if (sys%has_sparse_jacobian()) then
-        call this%sparse_correct(sys, h, x, ypred, ynew, converged, args)
-        return
-    end if
+    real(real64) :: tol, previous_residual, residual
+    logical :: rebuild, factored
 
     ! Initialization
     converged = .false.
     n = size(ypred)
+    if (size(ynew) /= n) error stop DIFFEQ_ARRAY_SIZE_ERROR
     if (allocated(this%m_denseRhs)) then
-        if (size(this%m_denseRhs) /= n) deallocate(this%m_denseA, this%m_denseRhs, this%m_denseDelta)
+        if (size(this%m_denseRhs) /= n) then
+            deallocate( &
+                this%m_denseA, &
+                this%m_denseRhs, &
+                this%m_denseDelta &
+            )
+        end if
     end if
-    if (.not.allocated(this%m_denseRhs)) allocate(this%m_denseA(n,n), this%m_denseRhs(n), this%m_denseDelta(n))
+    if (.not.allocated(this%m_denseRhs)) then
+        allocate( &
+            this%m_denseA(n,n), &
+            this%m_denseRhs(n), &
+            this%m_denseDelta(n) &
+        )
+    end if
     nmax = this%get_newton_step_limit()
     tol = this%get_newton_tolerance()
     ynew = ypred
-
-    ! Input Check
-    if (size(ynew) /= n) error stop DIFFEQ_ARRAY_SIZE_ERROR
+    rebuild = .true.
+    if (modified) rebuild = .not.mi_can_reuse_jacobian(this, h)
+    if (modified .and. .not.rebuild) this%m_jacReuses = this%m_jacReuses + 1
+    previous_residual = huge(1.0d0)
 
     ! Process
     do i = 1, nmax
-        ! Create the system matrices
-        call this%build_linear_system(sys, h, x + h, ynew, this%m_denseA, this%m_denseRhs, args)
-
-        ! Solve the system
-        call this%m_denseSolver%factor(this%m_denseA, flag, qr_only = .true.)
-        if (flag /= 0) error stop DIFFEQ_INVALID_OPERATION_ERROR
+        if (rebuild) then
+            call this%build_linear_system(sys, h, x + h, ynew, this%m_denseA, &
+                this%m_denseRhs, args = args)
+            call this%m_denseSolver%factor(this%m_denseA, flag, qr_only = .true.)
+            if (flag /= 0) exit
+            call this%log_matrix_factorization()
+            factored = .true.
+        else
+            call this%evaluate_corrector_rhs(sys, h, x + h, ynew, this%m_denseRhs, args)
+        end if
+        residual = norm2(this%m_denseRhs)
+        if (.not.ieee_is_finite(residual)) exit
+        if (modified .and. .not.rebuild .and. &
+            residual >= this%m_refactorRatio * previous_residual) then
+            call this%build_linear_system(sys, h, x + h, ynew, this%m_denseA, &
+                this%m_denseRhs, args = args)
+            call this%m_denseSolver%factor(this%m_denseA, flag, qr_only = .true.)
+            if (flag /= 0) exit
+            call this%log_matrix_factorization()
+            factored = .true.
+            residual = norm2(this%m_denseRhs)
+        end if
         call this%m_denseSolver%solve(this%m_denseRhs, this%m_denseDelta, flag)
-        if (flag /= 0) error stop DIFFEQ_INVALID_OPERATION_ERROR
-        call this%log_matrix_factorization()
+        if (flag /= 0) exit
 
         ! Update the solution and test for convergence.  The tolerance is
         ! applied relative to the size of the solution so that the test
         ! behaves consistently across problems of differing scale.
         ynew = ynew + this%m_denseDelta
+        if (.not.all(ieee_is_finite(ynew))) exit
         if (norm2(this%m_denseDelta) <= tol * max(1.0d0, norm2(ynew))) then
             converged = .true.
             exit
         end if
+        previous_residual = residual
+        rebuild = .not.modified
     end do
+    call mi_update_jacobian_state(this, h, modified, converged, factored)
 end subroutine
 
 ! ------------------------------------------------------------------------------
-subroutine mi_sparse_newton_iteration(this, sys, h, x, ypred, ynew, converged, &
-    args)
-    !! Performs the Newton iteration process for sparse systems.
-    !!
-    !! The iteration solves the implicit corrector equation supplied by
-    !! build_linear_system.
+subroutine mi_sparse_newton_iteration(this, sys, h, x, ypred, ynew, converged, modified, args)
+    !! Runs sparse full or modified Newton, retaining both the CSR matrix and
+    !! its ILUT factors while modified Newton convergence remains satisfactory.
+    class(newton_multistep_integrator), intent(inout) :: this
+        !! The newton_multistep_integrator object.
+    class(ode_container), intent(inout) :: sys
+        !! The ode_container object containing the ODE's to integrate.
+    real(real64), intent(in) :: h
+        !! The current step size.
+    real(real64), intent(in) :: x
+        !! The current value of the independent variable.
+    real(real64), intent(in), dimension(:) :: ypred
+        !! The N-element array containing the predicted values at x + h.
+    real(real64), intent(out), dimension(:) :: ynew
+        !! The new estimate of the dependent variables.
+    logical, intent(out) :: converged
+        !! True if the Newton iteration process converged; else, false.
+    logical, intent(in) :: modified
+        !! True to reuse the matrix and factors while the residual decreases.
+    class(*), intent(in), optional, target :: args
+        !! An optional argument that can be used to pass information in and
+        !! out of the differential equation subroutine.
+
+    ! Local Variables
+    integer :: i, n, nmax, flag
+    real(real64) :: tol, residual, previous_residual
+    logical :: rebuild, factored
+
+    ! Initialization
+    converged = .false.
+    n = size(ypred)
+    nmax = this%get_newton_step_limit()
+    tol = this%get_newton_tolerance()
+    if (size(ynew) /= n) error stop DIFFEQ_ARRAY_SIZE_ERROR
+    ynew = ypred
+    call this%allocate_sparse_workspace(n)
+    rebuild = .true.
+    if (modified) rebuild = .not.mi_can_reuse_jacobian(this, h)
+    if (modified .and. .not.rebuild) this%m_jacReuses = this%m_jacReuses + 1
+    factored = .false.
+    previous_residual = huge(1.0d0)
+
+    ! Process
+    do i = 1, nmax
+        if (rebuild) then
+            call this%build_sparse_linear_system(sys, h, x + h, ynew, this%m_jac, &
+                this%m_rhs, args = args)
+            call this%m_sparseSolver%factor(this%m_jac, flag)
+            if (flag /= 0) exit
+            call this%log_matrix_factorization()
+            factored = .true.
+        else
+            call this%evaluate_corrector_rhs(sys, h, x + h, ynew, this%m_rhs, args)
+        end if
+        residual = norm2(this%m_rhs)
+        if (.not.ieee_is_finite(residual)) exit
+        if (modified .and. .not.rebuild .and. &
+            residual >= this%m_refactorRatio * previous_residual) then
+            call this%build_sparse_linear_system(sys, h, x + h, ynew, this%m_jac, &
+                this%m_rhs, args = args)
+            call this%m_sparseSolver%factor(this%m_jac, flag)
+            if (flag /= 0) exit
+            call this%log_matrix_factorization()
+            factored = .true.
+            residual = norm2(this%m_rhs)
+        end if
+        call this%m_sparseSolver%solve(this%m_jac, this%m_rhs, this%m_dir, flag)
+        if (flag /= 0) exit
+
+        ! Update the solution
+        ynew = ynew + this%m_dir
+        if (.not.all(ieee_is_finite(ynew))) exit
+        if (norm2(this%m_dir) <= tol * max(1.0d0, norm2(ynew))) then
+            converged = .true.
+            exit
+        end if
+        previous_residual = residual
+        rebuild = .not.modified
+    end do
+    call mi_update_jacobian_state(this, h, modified, converged, factored)
+end subroutine
+
+! ------------------------------------------------------------------------------
+subroutine mi_quasi_newton_iteration(this, sys, h, x, ypred, ynew, converged, args)
+    !! Runs dense good-Broyden iteration with rank-one QR updates. The matrix
+    !! and its factors persist across corrector calls and are refreshed when
+    !! the residual fails to shrink by the refactor ratio. A new integration,
+    !! a dimension change, a scheme change, a sparse solve, or a failed attempt
+    !! invalidates them. The updated matrix satisfies the latest residual
+    !! secant equation.
+    !! Invalid factors or an exhausted iteration budget return nonconvergence
+    !! so the dispatcher can try modified Newton.
     class(newton_multistep_integrator), intent(inout) :: this
         !! The newton_multistep_integrator object.
     class(ode_container), intent(inout) :: sys
@@ -490,40 +776,238 @@ subroutine mi_sparse_newton_iteration(this, sys, h, x, ypred, ynew, converged, &
         !! out of the differential equation subroutine.
 
     ! Local Variables
-    integer :: i, n, nmax, flag
-    real(real64) :: tol
+    integer :: i, j, n, nmax
+    real(real64) :: tol, x2, previous_residual, residual
+    logical :: refresh, fresh_matrix, small_step
 
     ! Initialization
     converged = .false.
     n = size(ypred)
     nmax = this%get_newton_step_limit()
     tol = this%get_newton_tolerance()
-    ynew = ypred
-    call this%allocate_sparse_workspace(n)
-
-    ! Input Check
     if (size(ynew) /= n) error stop DIFFEQ_ARRAY_SIZE_ERROR
+    ynew = ypred
+    this%m_jacReady = .false.
 
-    ! Process
-    do i = 1, nmax
-        ! Create the system matrices
-        call this%build_sparse_linear_system(sys, h, x + h, ynew, this%m_jac, &
-            this%m_rhs, args = args)
+    ! Workspace Allocations
+    if (allocated(this%m_denseRhs)) then
+        if (size(this%m_denseRhs) /= n) then
+            this%m_broydenReady = .false.
+            deallocate( &
+                this%m_denseA, &
+                this%m_denseRhs, &
+                this%m_denseDelta &
+            )
+        end if
+    end if
+    if (.not.allocated(this%m_denseRhs)) then
+        allocate( &
+            this%m_denseA(n,n), &
+            this%m_denseRhs(n), &
+            this%m_denseDelta(n) &
+        )
+    end if
+    if (allocated(this%m_s)) then
+        if (size(this%m_s) /= n) deallocate(this%m_s, this%m_denseRhsOld, this%m_denseDeltaRhs)
+    end if
+    if (.not.allocated(this%m_s)) allocate(this%m_s(n), this%m_denseRhsOld(n), this%m_denseDeltaRhs(n))
+    if (nmax < 1) return
 
-        ! Solve the linear system
-        call this%m_sparseSolver%factor(this%m_jac, flag)
-        if (flag /= 0) exit
-        call this%m_sparseSolver%solve(this%m_jac, this%m_rhs, this%m_dir, flag)
-        if (flag /= 0) exit
+    if (this%m_broydenReady) then
+        call this%evaluate_corrector_rhs(sys, h, x + h, ynew, this%m_denseRhs, args)
+        fresh_matrix = .false.
+    else
+        call this%build_linear_system(sys, h, x + h, ynew, this%m_denseA, this%m_denseRhs, args)
+        if (.not.all(ieee_is_finite(this%m_denseA)) .or. .not.all(ieee_is_finite(this%m_denseRhs))) return
+        call qr_factor(this%m_denseA, q = this%m_broydenQ, r = this%m_broydenR)
         call this%log_matrix_factorization()
-
-        ! Update the solution
-        ynew = ynew + this%m_dir
-        if (norm2(this%m_dir) <= tol * max(1.0d0, norm2(ynew))) then
+        this%m_broydenReady = .true.
+        fresh_matrix = .true.
+    end if
+    refresh = .false.
+    do j = 1, nmax
+        if (refresh) then
+            call this%build_linear_system(sys, h, x + h, ynew, this%m_denseA, this%m_denseRhs, args)
+            if (.not.all(ieee_is_finite(this%m_denseA)) .or. .not.all(ieee_is_finite(this%m_denseRhs))) exit
+            call qr_factor(this%m_denseA, q = this%m_broydenQ, r = this%m_broydenR)
+            call this%log_matrix_factorization()
+            fresh_matrix = .true.
+        end if
+        if (.not.all(ieee_is_finite(this%m_denseRhs))) exit
+        if (.not.all(ieee_is_finite(this%m_broydenR)) .or. &
+            any([(this%m_broydenR(i,i) == 0.0d0, i = 1, n)])) exit
+        previous_residual = norm2(this%m_denseRhs)
+        if (.not.ieee_is_finite(previous_residual)) exit
+        this%m_denseDeltaRhs = matmul(transpose(this%m_broydenQ), this%m_denseRhs)
+        this%m_denseDelta = solve_triangular_system(.true., .false., .true., this%m_broydenR, this%m_denseDeltaRhs)
+        if (.not.all(ieee_is_finite(this%m_denseDelta))) exit
+        ynew = ynew + this%m_denseDelta
+        if (.not.all(ieee_is_finite(ynew))) exit
+        small_step = norm2(this%m_denseDelta) <= tol * max(1.0d0, norm2(ynew))
+        this%m_denseRhsOld = this%m_denseRhs
+        call this%evaluate_corrector_rhs(sys, h, x + h, ynew, this%m_denseRhs, args)
+        if (.not.all(ieee_is_finite(this%m_denseRhs))) exit
+        residual = norm2(this%m_denseRhs)
+        if (.not.ieee_is_finite(residual)) exit
+        refresh = previous_residual > 0.0d0 .and. residual >= this%m_refactorRatio * previous_residual
+        ! A stale, badly scaled matrix can give a tiny step without reducing F.
+        if (small_step .and. (.not.refresh .or. fresh_matrix)) then
             converged = .true.
             exit
         end if
+        if (refresh) cycle
+        x2 = dot_product(this%m_denseDelta, this%m_denseDelta)
+        if (.not.ieee_is_finite(x2) .or. x2 <= tiny(1.0d0)) exit
+        ! The stored right-hand side is -F, so the secant difference is -db.
+        this%m_s = (this%m_denseRhsOld - this%m_denseRhs - &
+            matmul(this%m_denseA, this%m_denseDelta)) / x2
+        if (.not.all(ieee_is_finite(this%m_s))) exit
+        call rank1_update(1.0d0, this%m_s, this%m_denseDelta, this%m_denseA)
+        call qr_rank1_update(this%m_broydenQ, this%m_broydenR, this%m_s, this%m_denseDelta)
+        fresh_matrix = .false.
     end do
+    if (.not.converged) this%m_broydenReady = .false.
+end subroutine
+
+! ------------------------------------------------------------------------------
+subroutine mi_newton_solver(this, sys, h, x, ypred, ynew, converged, args)
+    !! Solves the corrector using the configured iteration scheme.
+    !! Dense Broyden falls back to modified Newton, then full Newton. Modified
+    !! Newton falls back to full Newton. Each attempt starts at the predictor
+    !! and has its own `get_newton_step_limit()` iteration budget. Sparse
+    !! systems use modified Newton in place of Broyden, then full Newton.
+    class(newton_multistep_integrator), intent(inout) :: this
+        !! The newton_multistep_integrator object.
+    class(ode_container), intent(inout) :: sys
+        !! The ode_container object containing the ODE's to integrate.
+    real(real64), intent(in) :: h
+        !! The current step size.
+    real(real64), intent(in) :: x
+        !! The current value of the independent variable.
+    real(real64), intent(in), dimension(:) :: ypred
+        !! The N-element array containing the predicted values at x + h.
+    real(real64), intent(out), dimension(:) :: ynew
+        !! The new estimate of the dependent variables.
+    logical, intent(out) :: converged
+        !! True if the Newton iteration process converged; else, false.
+    class(*), intent(in), optional, target :: args
+        !! An optional argument that can be used to pass information in and
+        !! out of the differential equation subroutine.
+
+    if (sys%has_sparse_jacobian()) then
+        this%m_broydenReady = .false.
+        call this%sparse_correct(sys, h, x, ypred, ynew, converged, args)
+        return
+    end if
+    select case (this%get_linear_solver_scheme())
+    case (DIFFEQ_FULL_NEWTON_SOLVE)
+        call mi_newton_iteration(this, sys, h, x, ypred, ynew, converged, .false., args)
+    case (DIFFEQ_QUASI_NEWTON_SOLVE)
+        call mi_quasi_newton_iteration(this, sys, h, x, ypred, ynew, converged, args)
+        if (converged) return
+        call mi_newton_iteration(this, sys, h, x, ypred, ynew, converged, .true., args)
+        if (.not.converged) call mi_newton_iteration(this, sys, h, x, ypred, ynew, converged, .false., args)
+    case (DIFFEQ_MODIFIED_NEWTON_SOLVE)
+        call mi_newton_iteration(this, sys, h, x, ypred, ynew, converged, .true., args)
+        if (.not.converged) call mi_newton_iteration(this, sys, h, x, ypred, ynew, converged, .false., args)
+    end select
+end subroutine
+
+! ------------------------------------------------------------------------------
+subroutine mi_sparse_newton_solver(this, sys, h, x, ypred, ynew, converged, args)
+    !! Dispatches sparse modified or full Newton. Broyden is dense-only:
+    !! selecting it for a sparse Jacobian starts with modified Newton instead.
+    !! A failed modified attempt restarts full Newton at the predictor.
+    class(newton_multistep_integrator), intent(inout) :: this
+        !! Integrator supplying the sparse corrector equation.
+    class(ode_container), intent(inout) :: sys
+        !! Model with a sparse Jacobian.
+    real(real64), intent(in) :: h, x, ypred(:)
+        !! Step size, starting point, and predicted solution.
+    real(real64), intent(out) :: ynew(:)
+        !! Corrected solution from the last attempt.
+    logical, intent(out) :: converged
+        !! True if the selected solver or its fallback converged.
+    class(*), intent(in), optional, target :: args
+        !! Optional model arguments.
+
+    this%m_broydenReady = .false.
+    if (this%m_solveType == DIFFEQ_FULL_NEWTON_SOLVE) then
+        call mi_sparse_newton_iteration(this, sys, h, x, ypred, ynew, converged, .false., args)
+    else
+        call mi_sparse_newton_iteration(this, sys, h, x, ypred, ynew, converged, .true., args)
+        if (.not.converged) &
+            call mi_sparse_newton_iteration(this, sys, h, x, ypred, ynew, converged, .false., args)
+    end if
+end subroutine
+
+! ------------------------------------------------------------------------------
+subroutine mi_evaluate_corrector_rhs(this, sys, h, x, y, b, args)
+    !! Evaluates the negative corrector residual. Subclasses should override
+    !! this to avoid evaluating a Jacobian when the iteration matrix is reused.
+    !! The default uses the existing system builder for compatibility.
+    class(newton_multistep_integrator), intent(inout) :: this
+        !! Integrator supplying the corrector equation.
+    class(ode_container), intent(inout) :: sys
+        !! Model being integrated.
+    real(real64), intent(in) :: h, x, y(:)
+        !! Current step size, evaluation point, and iterate.
+    real(real64), intent(out) :: b(:)
+        !! Negative residual at the supplied iterate.
+    class(*), intent(in), optional, target :: args
+        !! Optional model arguments.
+    real(real64), allocatable :: a(:,:)
+    type(csr_matrix) :: sparse_a
+
+    if (sys%has_sparse_jacobian()) then
+        call this%build_sparse_linear_system(sys, h, x, y, sparse_a, b, args)
+    else
+        allocate(a(size(y),size(y)))
+        call this%build_linear_system(sys, h, x, y, a, b, args)
+    end if
+end subroutine
+
+! ------------------------------------------------------------------------------
+pure function mi_get_linear_solver_scheme(this) result(rst)
+    !! Gets the linear solver scheme utilized by the integrator.
+    class(newton_multistep_integrator), intent(in) :: this
+        !! The newton_multistep_integrator object.
+    integer :: rst
+        !! The solution scheme utilized.  It is one of the following constants:
+        !! `DIFFEQ_FULL_NEWTON_SOLVE`, `DIFFEQ_QUASI_NEWTON_SOLVE`, or
+        !! `DIFFEQ_MODIFIED_NEWTON_SOLVE`.
+    rst = this%m_solveType
+end function
+
+! ---------------------
+subroutine mi_set_linear_solver_scheme(this, x)
+    !! Sets the linear solver scheme utilized by the integrator.
+    class(newton_multistep_integrator), intent(inout) :: this
+        !! The newton_multistep_integrator object.
+    integer, intent(in) :: x
+        !! The solution scheme utilized.  It is one of the following constants:
+        !! `DIFFEQ_FULL_NEWTON_SOLVE`, `DIFFEQ_QUASI_NEWTON_SOLVE`, or
+        !! `DIFFEQ_MODIFIED_NEWTON_SOLVE`. Any other value selects modified
+        !! Newton. Changing the scheme also discards cached Broyden factors.
+    call this%reset_newton_matrix()
+    if (x /= DIFFEQ_FULL_NEWTON_SOLVE .and. &
+        x /= DIFFEQ_QUASI_NEWTON_SOLVE .and. &
+        x /= DIFFEQ_MODIFIED_NEWTON_SOLVE) &
+    then
+        this%m_solveType = DIFFEQ_MODIFIED_NEWTON_SOLVE
+    else
+        this%m_solveType = x
+    end if
+end subroutine
+
+! ------------------------------------------------------------------------------
+subroutine mi_reset_newton_matrix(this)
+    !! Invalidates the retained Broyden approximation. Call before solving a
+    !! different problem when using the corrector directly rather than solve.
+    class(newton_multistep_integrator), intent(inout) :: this
+        !! Integrator whose cached approximation is to be discarded.
+    this%m_broydenReady = .false.
+    this%m_jacReady = .false.
 end subroutine
 
 ! ------------------------------------------------------------------------------
@@ -1127,6 +1611,10 @@ subroutine mi_ode_solver(this, sys, x, iv, store_iv, args)
     ! history beyond the initial condition, so no starting procedure and no
     ! consistent initial derivative are required.
     call this%reset_history()
+    select type (this)
+    class is (newton_multistep_integrator)
+        call this%reset_newton_matrix()
+    end select
     call this%prepare_for_solve()
     call this%initialize_history(neqn)
     y = iv
