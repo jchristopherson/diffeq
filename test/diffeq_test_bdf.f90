@@ -64,7 +64,7 @@ function test_multistep_newton_schemes() result(rst)
                 rst = rst .and. integrator%builds == 1 .and. integrator%residuals > 0
             end if
         end do
-            ! A growing residual triggers a fresh matrix in modified Newton.
+        ! A growing residual triggers a fresh matrix in modified Newton.
         integrator%nonlinear = .true.
         integrator%start = 0.5d0
         integrator%builds = 0
