@@ -514,7 +514,7 @@ end subroutine
 subroutine ggl_sparse_mass(this, x, y, m, args)
     !! Assembles the sparse augmented matrix diag(I,M,0,0) from the physical
     !! mass. Dense and sparse physical callbacks follow the same precedence as
-    !! [[ggl_mass]]; without either callback the physical matrix is identity.
+    !! ggl_mass; without either callback the physical matrix is identity.
     class(ggl_container), intent(inout) :: this
         !! Container defining dimensions and the optional physical sparse mass.
     real(real64), intent(in) :: x

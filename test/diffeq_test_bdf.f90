@@ -64,7 +64,6 @@ function test_multistep_newton_schemes() result(rst)
                 rst = rst .and. integrator%builds == 1 .and. integrator%residuals > 0
             end if
         end do
-
         ! A growing residual triggers a fresh matrix in modified Newton.
         integrator%nonlinear = .true.
         integrator%start = 0.5d0
@@ -74,11 +73,11 @@ function test_multistep_newton_schemes() result(rst)
         call integrator%correct(model, 1.0d0, 0.0d0, [0.5d0], y, converged)
         rst = rst .and. converged .and. abs(y(1) - sqrt(2.0d0)) < 1.0d-7
         rst = rst .and. integrator%builds > 1
-
         ! Modified Newton exhausts five iterations; full Newton restarts at 1.
         integrator%start = 1.0d0
         integrator%builds = 0
         integrator%starts = 0
+        call integrator%reset_newton_matrix()
         call integrator%set_newton_step_limit(5)
         call integrator%set_newton_tolerance(1.0d-6)
         call integrator%correct(model, 1.0d0, 0.0d0, [1.0d0], y, converged)

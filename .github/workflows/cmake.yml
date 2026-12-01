@@ -118,7 +118,7 @@ jobs:
           if [ "${{ runner.os }}" = "Windows" ]; then
             export PATH="$PATH:${MSYS2_MINGW_BIN}"
           fi
-          ctest --output-on-failure -C ${{ env.BUILD_TYPE }}
+          ctest --verbose --output-on-failure -C ${{ env.BUILD_TYPE }}
 
       - name: Install with CMake
         run: cmake --install build --prefix ${{ github.workspace }}/install --config ${{ env.BUILD_TYPE }}

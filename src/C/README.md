@@ -159,7 +159,7 @@ This example has no plot. With default settings, it reports:
 | Rosenbrock | 1100 | 37 | 11260 | 1100 | 1137 |
 | Kennedy--Carpenter 4 | 482 | 145 | 11263 | 207 | 559 |
 | Kennedy--Carpenter 5 | 245 | 73 | 9278 | 173 | 315 |
-| BDF | 1583 | 59 | 16331 | 3276 | 3276 |
+| BDF | 1591 | 58 | 10075 | 261 | 261 |
 | Adams | 1132 | 70 | 2336 | -- | -- |
 
 These counters measure solver work, not elapsed time.
