@@ -42,7 +42,7 @@ list(APPEND DIFFEQ_SOURCES ${DIFFEQ_C_SOURCES})
 # Dependencies
 include(FetchContent)
 find_package(OpenMP REQUIRED COMPONENTS Fortran)
-find_package(autodiff 1.0 CONFIG QUIET)
+find_package(autodiff 1.1 CONFIG QUIET)
 if (NOT autodiff_FOUND)
     message(STATUS "AUTODIFF could not be found. A reference version will be employed.")
     FetchContent_Declare(
@@ -62,7 +62,7 @@ else()
     set(BUILD_AUTODIFF FALSE)
 endif()
 
-find_package(linalg 3.0 QUIET)
+find_package(linalg 4.0 QUIET)
 if (NOT linalg_FOUND)
     message(STATUS "LINALG could not be found.  A reference version will be employed.")
     FetchContent_Declare(
