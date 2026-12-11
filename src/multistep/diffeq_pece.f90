@@ -211,7 +211,7 @@ subroutine adams_prepare_for_solve(this)
 end subroutine
 
 ! ------------------------------------------------------------------------------
-subroutine adams_evaluate_derivative(this, sys, x, y, dydx, args)
+subroutine adams_evaluate_derivative(this, sys, x, y, dydx, args, err)
     !! Evaluates the derivative, resolving any mass matrix.
     !!
     !! An Adams method integrates the derivative itself, so a system written as
@@ -231,6 +231,8 @@ subroutine adams_evaluate_derivative(this, sys, x, y, dydx, args)
         !! An N-element array containing the solution at x.
     real(real64), intent(out), dimension(:) :: dydx
         !! An N-element array where the derivative will be written.
+    type(ode_callback_error), intent(out) :: err
+        !! Callback status; numerical outputs are undefined on failure.
     class(*), intent(in), optional :: args
         !! An optional argument that can be used to pass information in and out
         !! of the differential equation subroutine.
@@ -244,14 +246,16 @@ subroutine adams_evaluate_derivative(this, sys, x, y, dydx, args)
     call this%initialize_workspace(n)
 
     ! Evaluate the right-hand side
-    call sys%compute_rhs(x, y, dydx, args)
+    call sys%compute_rhs(x, y, dydx, args = args, err = err)
     call this%log_function_evaluation()
+    if (err%error_flag /= 0) return
 
     if (.not.sys%has_mass_matrix()) return
 
     ! Factor the mass matrix
     if (.not.this%m_massFactored .or. sys%get_is_mass_matrix_dependent()) then
-        call sys%compute_mass_matrix(x, y, this%m_lu, args)
+        call sys%compute_mass_matrix(x, y, this%m_lu, args = args, err = err)
+        if (err%error_flag /= 0) return
         call DGETRF(n, n, this%m_lu, n, this%m_pivot, flag)
         if (flag /= 0) error stop DIFFEQ_SINGULAR_MATRIX_ERROR
 
@@ -275,7 +279,7 @@ subroutine adams_evaluate_derivative(this, sys, x, y, dydx, args)
 end subroutine
 
 ! ------------------------------------------------------------------------------
-subroutine adams_predictor(this, sys, h, x, y, f, yn, fn, args)
+subroutine adams_predictor(this, sys, h, x, y, f, yn, fn, args, err)
     !! Evaluates the Adams-Bashforth predictor.
     !!
     !! The predictor integrates the polynomial fitted to the k most recent
@@ -300,6 +304,8 @@ subroutine adams_predictor(this, sys, h, x, y, f, yn, fn, args)
     real(real64), intent(out), dimension(:) :: fn
         !! An N-element array where this routine will write the next
         !! derivative estimate at x + h.
+    type(ode_callback_error), intent(out) :: err
+        !! Callback status; numerical outputs are undefined on failure.
     class(*), intent(in), optional :: args
         !! An optional argument that can be used to pass information in and out
         !! of the differential equation subroutine.
@@ -324,12 +330,13 @@ subroutine adams_predictor(this, sys, h, x, y, f, yn, fn, args)
     yn = y + yn
 
     ! Evaluate the derivative at the prediction and retain it
-    call this%evaluate_derivative(sys, x + h, yn, fn, args)
+    call this%evaluate_derivative(sys, x + h, yn, fn, args = args, err = err)
+    if (err%error_flag /= 0) return
     this%m_fpred = fn
 end subroutine
 
 ! ------------------------------------------------------------------------------
-subroutine adams_correct(this, sys, h, x, ypred, ynew, converged, args)
+subroutine adams_correct(this, sys, h, x, ypred, ynew, converged, args, err)
     !! Applies the Adams-Moulton corrector.
     !!
     !! The corrector repeats the integration with the derivative at the new
@@ -353,6 +360,8 @@ subroutine adams_correct(this, sys, h, x, ypred, ynew, converged, args)
         !! The new estimate of the dependent variables.
     logical, intent(out) :: converged
         !! True if the corrector succeeded; else, false.
+    type(ode_callback_error), intent(out) :: err
+        !! Callback status; numerical outputs are undefined on failure.
     class(*), intent(in), optional, target :: args
         !! An optional argument that can be used to pass information in and out
         !! of the differential equation subroutine.
