@@ -91,7 +91,7 @@
 
             <li class="list-inline-item" id="statements"><i class="fa fa-list-ol"></i>
               <a data-bs-toggle="tooltip" data-bs-placement="bottom" data-bs-html="true"
-                 title="<p> 2.5% of total for derived types.</p>Including implementation: 212 statements,  2.2% of total for derived types.">13 statements</a>
+                 title="<p> 2.7% of total for derived types.</p>Including implementation: 244 statements,  2.3% of total for derived types.">15 statements</a>
             </li>
 
             <li class="list-inline-item" id="source-file">
@@ -228,19 +228,19 @@
     <div class="card-header codesum">
       <span class="anchor" id="boundprocedure-find_event"></span>
       <h3>
-          procedure, public ::
-  <strong>find_event</strong> => oes_find_event
+          generic, public ::
+  <strong>find_event</strong> => oes_find_event, oes_find_event_legacy
         
       </h3>
     </div>
         <div class="card-body">
           
-          <p>Attempts to find any events within a specified bracket.</p>
+          <p>Finds events using a container or a legacy event callback.</p>
         </div>
       <ul class="list-group">
           <li class="list-group-item">
                     <h3>
-    private  function oes_find_event(this, fcn, integrator, neqn, x1, y1, x2, y2, x, y, args) result(rst)  
+    private  function oes_find_event(this, sys, integrator, neqn, x1, y1, x2, y2, x, y, args, err) result(rst)  
 </h3>
 
   <p>Attempts to find an event via Brent's method for root finding for each
@@ -251,8 +251,9 @@ root is returned, and iteration statistics are updated in the
 <a href="..\type\ode_event_solver.html">ode_event_solver</a>. A root at the initial bound is ignored so an
 integration restarted at an event can advance; a root at the terminal
 bound is still reported.</p>
-<p>If no event function has been defined a DIFFEQ_NULL_POINTER_ERROR is
-thrown.</p>
+<p>A callback failure returns false with NaN outputs and its status in
+<code>err</code>, or stops execution if <code>err</code> is omitted. Failure statistics count
+evaluations, including the failing call, for the failing channel.</p>
 
   <h4>Arguments</h4>
       <table class="table table-striped varlist">
@@ -283,16 +284,16 @@ thrown.</p>
         <tr>
             <td>
               <span class="anchor" ></span>
-              procedure(<a href='..\interface\ode_event_function.html'>ode_event_function</a>),
+              class(<a href='ode_container.html'>ode_container</a>),
             </td>
-<td>intent(in),</td>
+<td>intent(inout)</td>
               <td></td>            <td>
-              pointer
+              
             </td>
             <td>::</td>
-            <td><strong>fcn</strong></td>
+            <td><strong>sys</strong></td>
             <td>
-                <p>The <a href="..\interface\ode_event_function.html">ode_event_function</a>.</p>
+                <p>Container providing the event function.</p>
             </td>
         </tr>
         <tr>
@@ -369,7 +370,7 @@ a DIFFEQ_INVALID_INPUT_ERROR is thrown.</p>
             <td><strong>x2</strong></td>
             <td>
                 <p>The terminal bound of the search region.  This value must be
-different than x2 by an amount larger than machine epsilon; else,
+different than x1 by an amount larger than machine epsilon; else,
 a DIFFEQ_INVALID_OPERATION_ERROR is thrown.</p>
             </td>
         </tr>
@@ -438,6 +439,21 @@ sized to match x1; else, a DIFFEQ_ARRAY_SIZE_ERROR is thrown.</p>
 of the routine.</p>
             </td>
         </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              type(<a href='ode_callback_error.html'>ode_callback_error</a>),
+            </td>
+<td>intent(out),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>err</strong></td>
+            <td>
+                <p>Callback status; omitted status causes failures to stop execution.</p>
+            </td>
+        </tr>
     </tbody>
   </table>
 
@@ -446,6 +462,216 @@ of the routine.</p>
     <small>logical</small>
     </h4>
     <p>True if the process converged to a root; else, false.</p>
+
+          </li>
+          <li class="list-group-item">
+                    <h3>
+    private  function oes_find_event_legacy(this, fcn, integrator, neqn, x1, y1, x2, y2, x, y, args, err) result(rst)  
+</h3>
+
+  <p>Legacy callback form of <code>find_event</code>, dispatched through a container.
+It has the same output, error, and statistics behavior as the
+container-based form.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='ode_event_solver.html'>ode_event_solver</a>),
+            </td>
+<td>intent(inout)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>this</strong></td>
+            <td>
+                <p>The event solver.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              procedure(<a href='..\interface\ode_event_function.html'>ode_event_function</a>),
+            </td>
+<td>intent(in),</td>
+              <td></td>            <td>
+              pointer
+            </td>
+            <td>::</td>
+            <td><strong>fcn</strong></td>
+            <td>
+                <p>Ordinary event callback.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(<a href='ode_integrator.html'>ode_integrator</a>),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>integrator</strong></td>
+            <td>
+                <p>Integrator providing the accepted-step interpolant.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              integer,
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>neqn</strong></td>
+            <td>
+                <p>Number of event equations.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              real(kind=real64),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>x1</strong></td>
+            <td>
+                <p>Search bounds and their corresponding state vectors.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              real(kind=real64),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>y1</strong>(:)</td>
+            <td>
+                <p>Search bounds and their corresponding state vectors.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              real(kind=real64),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>x2</strong></td>
+            <td>
+                <p>Search bounds and their corresponding state vectors.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              real(kind=real64),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>y2</strong>(:)</td>
+            <td>
+                <p>Search bounds and their corresponding state vectors.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              real(kind=real64),
+            </td>
+<td>intent(out)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>x</strong></td>
+            <td>
+                <p>Event coordinate and state, or NaNs when no event is returned.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              real(kind=real64),
+            </td>
+<td>intent(out)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>y</strong>(:)</td>
+            <td>
+                <p>Event coordinate and state, or NaNs when no event is returned.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              class(*),
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>args</strong></td>
+            <td>
+                <p>Optional callback argument.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" ></span>
+              type(<a href='ode_callback_error.html'>ode_callback_error</a>),
+            </td>
+<td>intent(out),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>err</strong></td>
+            <td>
+                <p>Callback status; omitted status causes failures to stop execution.</p>
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+    <h4>
+    Return Value
+    <small>logical</small>
+    </h4>
+    <p>True if an event was found.</p>
 
           </li>
       </ul>
@@ -856,7 +1082,7 @@ false.</p>
             <p class="text-end">
               Documentation generated by
               <a href="https://github.com/Fortran-FOSS-Programmers/ford">FORD</a>
- on 2026-12-01 12:24 -0600             </p>
+ on 2026-12-11 14:00 -0600             </p>
           </div>
         </div>
         <br>

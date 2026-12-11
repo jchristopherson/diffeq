@@ -550,6 +550,8 @@ module diffeq_base
         type(ode_event_solver), public :: event_solver
             !! The ODE event solver.  Enable event detection by defining the
             !! event_function or event_function_aware in the [[ode_container]] object.
+        logical, private :: m_integrationSucceeded = .false.
+            !! True if the integration was successful; else, false.
     contains
         procedure, public :: set_dense_output_enabled => oi_set_dense_enabled
             !! Enables dense output on every accepted step (default: false).
@@ -638,6 +640,10 @@ module diffeq_base
             !! Logs a function evaluation.
         procedure, public :: log_matrix_factorization => oi_log_matrix_factorization
             !! Logs a matrix factorization.
+        procedure, public :: get_integration_successful => oi_get_integration_successful
+            !! Gets a value stating if the integration process was successful.
+        procedure, public :: set_integration_successful => oi_set_integration_successful
+            !! Sets a value stating if the integration process was successful.
     end type
 
     abstract interface
@@ -1484,6 +1490,7 @@ subroutine oi_clear_buffer(this)
     this%m_buffer%statistics%jacobian_evaluations = 0
     this%m_buffer%statistics%function_evaluations = 0
     this%m_buffer%statistics%matrix_factorizations = 0
+    this%m_integrationSucceeded = .false.
 end subroutine
 
 ! ------------------------------------------------------------------------------
@@ -2484,6 +2491,26 @@ pure function oes_event_in_bracket(this, f1, f2, index) result(rst)
     ! Process
     rst = f1(index) * f2(index) <= 0.0d0
 end function
+
+! ------------------------------------------------------------------------------
+pure function oi_get_integration_successful(this) result(rst)
+    !! Gets a value stating if the integration process was successful.
+    class(ode_integrator), intent(in) :: this
+        !! The [[ode_integrator]] object.
+    logical :: rst
+        !! True if integration was successful; else, false.
+    rst = this%m_integrationSucceeded
+end function
+
+! --------------------
+subroutine oi_set_integration_successful(this, x)
+    !! Sets a value stating if the integration process was successful.
+    class(ode_integrator), intent(inout) :: this
+        !! The [[ode_integrator]] object.
+    logical, intent(in) :: x
+        !! True if integration was successful; else, false.
+    this%m_integrationSucceeded = x
+end subroutine
 
 ! ------------------------------------------------------------------------------
 end module

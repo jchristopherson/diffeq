@@ -62,7 +62,9 @@ module diffeq_index_reduction
     private
     public :: ggl_container
     public :: dae_algebraic_constraints
+    public :: dae_algebraic_constraints_aware
     public :: dae_constraint_curvature
+    public :: dae_constraint_curvature_aware
 
     abstract interface
         subroutine dae_algebraic_constraints(x, y, g, args)
@@ -110,6 +112,22 @@ module diffeq_index_reduction
                 !! argument is not reserved for index-reduction workspace.
         end subroutine
 
+        subroutine dae_algebraic_constraints_aware(x, y, g, err, args)
+            !! Status-aware constraint residual callback. Nonzero residuals
+            !! are valid values and do not by themselves indicate failure.
+            import real64, ode_callback_error
+            real(real64), intent(in) :: x
+                !! Independent variable.
+            real(real64), intent(in) :: y(:)
+                !! State in the model's declared ordering.
+            real(real64), intent(out) :: g(:)
+                !! Constraint residuals, undefined on callback failure.
+            type(ode_callback_error), intent(out) :: err
+                !! Callback status.
+            class(*), intent(in), optional :: args
+                !! Optional user-owned callback data.
+        end subroutine
+
         subroutine dae_constraint_curvature(x, q, direction, v, curvature, args)
             !! Evaluates \(DG(q)[\mathrm{direction}]v\), without including
             !! \(G\dot v\). Each component is
@@ -132,6 +150,21 @@ module diffeq_index_reduction
                 !! M curvature terms in the order of the constraint callback.
             class(*), intent(in), optional :: args
                 !! Optional user-owned parameters, forwarded unchanged.
+        end subroutine
+
+        subroutine dae_constraint_curvature_aware(x, q, direction, v, curvature, err, args)
+            !! Status-aware constraint curvature callback.
+            import real64, ode_callback_error
+            real(real64), intent(in) :: x
+                !! Independent variable.
+            real(real64), intent(in) :: q(:), direction(:), v(:)
+                !! Coordinates, coordinate derivative, and physical velocity.
+            real(real64), intent(out) :: curvature(:)
+                !! Curvature terms, undefined on callback failure.
+            type(ode_callback_error), intent(out) :: err
+                !! Callback status.
+            class(*), intent(in), optional :: args
+                !! Optional user-owned callback data.
         end subroutine
     end interface
 
@@ -188,9 +221,12 @@ module diffeq_index_reduction
         !! it, the inherited finite-difference implementation differentiates
         !! this container's `compute_rhs`. User args are never used as internal
         !! workspace. Callbacks must accept perturbed, off-manifold states.
-        !! The inherited fcn_ad is not supported: differentiating only the
+        !! The inherited fcn_ad and fcn_ad_aware are not supported: differentiating only the
         !! applied force would omit the real-valued constraint assembly.
-        !! Assigning fcn_ad causes DIFFEQ_INVALID_OPERATION_ERROR.
+        !! Assigning either causes DIFFEQ_INVALID_OPERATION_ERROR.
+        !! Every ordinary callback may instead be supplied via its `_aware`
+        !! alternative. Assign no more than one callback per ordinary/aware
+        !! pair. Callback failures propagate unchanged to the solver.
         !!
         !! An optional inherited `sparse_mass_matrix` receives q of length N
         !! and writes the physical N-by-N sparse mass. A dense mass callback,
@@ -215,6 +251,12 @@ module diffeq_index_reduction
             !! \(G=\partial g/\partial q\). No finite-difference fallback is used.
         procedure(dae_constraint_curvature), pointer, public, nopass :: constraint_curvature => null()
             !! Required callback for \(DG(q)[\dot q]v\).
+        procedure(dae_algebraic_constraints_aware), pointer, public, nopass :: constraints_aware => null()
+            !! Status-aware alternative to `constraints`.
+        procedure(ode_jacobian_aware), pointer, public, nopass :: constraint_jacobian_aware => null()
+            !! Status-aware alternative to `constraint_jacobian`.
+        procedure(dae_constraint_curvature_aware), pointer, public, nopass :: constraint_curvature_aware => null()
+            !! Status-aware alternative to `constraint_curvature`.
     contains
         procedure :: initialize => ggl_initialize
         procedure :: set_stabilization_parameters => ggl_set_stabilization
@@ -229,6 +271,9 @@ module diffeq_index_reduction
         procedure :: initialize_multipliers => ggl_initialize_multipliers
         procedure, private :: check_state => ggl_check_state
         procedure, private :: physical_mass => ggl_physical_mass
+        procedure, private :: eval_constraints => ggl_eval_constraints
+        procedure, private :: eval_constraint_jacobian => ggl_eval_constraint_jacobian
+        procedure, private :: eval_curvature => ggl_eval_curvature
     end type
 
     interface ggl_container
@@ -353,14 +398,76 @@ function ggl_is_defined(this) result(rst)
         !! True only for initialized dimensions and associated force, position,
         !! constraint-Jacobian, and curvature callbacks. Mass is optional.
 
-    if (associated(this%fcn_ad)) error stop DIFFEQ_INVALID_OPERATION_ERROR
+    if (associated(this%fcn_ad) .or. associated(this%fcn_ad_aware)) error stop DIFFEQ_INVALID_OPERATION_ERROR
     rst = this%m_coordinates > 0 .and. this%m_constraints > 0 .and. &
-        associated(this%fcn) .and. associated(this%constraints) .and. &
-        associated(this%constraint_jacobian) .and. associated(this%constraint_curvature)
+        (associated(this%fcn) .or. associated(this%fcn_aware)) .and. &
+        (associated(this%constraints) .or. associated(this%constraints_aware)) .and. &
+        (associated(this%constraint_jacobian) .or. associated(this%constraint_jacobian_aware)) .and. &
+        (associated(this%constraint_curvature) .or. associated(this%constraint_curvature_aware))
 end function
 
 ! ------------------------------------------------------------------------------
-subroutine ggl_check_state(this, y)
+subroutine ggl_eval_constraints(this, x, q, position, err, args)
+    !! Dispatches position constraints and returns their callback status.
+    class(ggl_container), intent(inout) :: this
+    real(real64), intent(in) :: x, q(:)
+    real(real64), intent(out) :: position(:)
+    type(ode_callback_error), intent(out) :: err
+    class(*), intent(in), optional :: args
+    err = ode_callback_error()
+    if (associated(this%constraints) .and. associated(this%constraints_aware)) then
+        err = ode_callback_error(DIFFEQ_INVALID_OPERATION_ERROR)
+    else if (associated(this%constraints)) then
+        call this%constraints(x, q, position, args = args)
+    else if (associated(this%constraints_aware)) then
+        call this%constraints_aware(x, q, position, err = err, args = args)
+    else
+        err = ode_callback_error(DIFFEQ_NULL_POINTER_ERROR)
+    end if
+end subroutine
+
+! ------------------------------------------------------------------------------
+subroutine ggl_eval_constraint_jacobian(this, x, q, gradient, err, args)
+    !! Dispatches the constraint gradient and returns its callback status.
+    class(ggl_container), intent(inout) :: this
+    real(real64), intent(in) :: x, q(:)
+    real(real64), intent(out) :: gradient(:,:)
+    type(ode_callback_error), intent(out) :: err
+    class(*), intent(in), optional :: args
+    err = ode_callback_error()
+    if (associated(this%constraint_jacobian) .and. associated(this%constraint_jacobian_aware)) then
+        err = ode_callback_error(DIFFEQ_INVALID_OPERATION_ERROR)
+    else if (associated(this%constraint_jacobian)) then
+        call this%constraint_jacobian(x, q, gradient, args = args)
+    else if (associated(this%constraint_jacobian_aware)) then
+        call this%constraint_jacobian_aware(x, q, gradient, err = err, args = args)
+    else
+        err = ode_callback_error(DIFFEQ_NULL_POINTER_ERROR)
+    end if
+end subroutine
+
+! ------------------------------------------------------------------------------
+subroutine ggl_eval_curvature(this, x, q, direction, v, curvature, err, args)
+    !! Dispatches constraint curvature and returns its callback status.
+    class(ggl_container), intent(inout) :: this
+    real(real64), intent(in) :: x, q(:), direction(:), v(:)
+    real(real64), intent(out) :: curvature(:)
+    type(ode_callback_error), intent(out) :: err
+    class(*), intent(in), optional :: args
+    err = ode_callback_error()
+    if (associated(this%constraint_curvature) .and. associated(this%constraint_curvature_aware)) then
+        err = ode_callback_error(DIFFEQ_INVALID_OPERATION_ERROR)
+    else if (associated(this%constraint_curvature)) then
+        call this%constraint_curvature(x, q, direction, v, curvature, args = args)
+    else if (associated(this%constraint_curvature_aware)) then
+        call this%constraint_curvature_aware(x, q, direction, v, curvature, err = err, args = args)
+    else
+        err = ode_callback_error(DIFFEQ_NULL_POINTER_ERROR)
+    end if
+end subroutine
+
+! ------------------------------------------------------------------------------
+subroutine ggl_check_state(this, y, err)
     !! Checks dimensions and finite state values without invoking callbacks.
     !! Uninitialized dimensions/nonfinite values cause INVALID_INPUT; a wrong
     !! array length causes DIFFEQ_ARRAY_SIZE_ERROR.
@@ -368,15 +475,23 @@ subroutine ggl_check_state(this, y)
         !! Container defining the required state dimensions.
     real(real64), intent(in), dimension(:) :: y
         !! Augmented state [q,v,lambda,mu] of length 2N+2M.
+    type(ode_callback_error), intent(out), optional :: err
+        !! Failure status; omitted status causes failures to stop execution.
+    type(ode_callback_error) :: status
 
-    if (this%m_coordinates < 1 .or. this%m_constraints < 1) &
-        error stop DIFFEQ_INVALID_INPUT_ERROR
-    if (size(y) /= this%get_state_count()) error stop DIFFEQ_ARRAY_SIZE_ERROR
-    if (.not.all(ieee_is_finite(y))) error stop DIFFEQ_INVALID_INPUT_ERROR
+    status = ode_callback_error()
+    if (this%m_coordinates < 1 .or. this%m_constraints < 1) then
+        status = ode_callback_error(DIFFEQ_INVALID_INPUT_ERROR)
+    else if (size(y) /= this%get_state_count()) then
+        status = ode_callback_error(DIFFEQ_ARRAY_SIZE_ERROR)
+    else if (.not.all(ieee_is_finite(y))) then
+        status = ode_callback_error(DIFFEQ_INVALID_INPUT_ERROR)
+    end if
+    call ggl_report_error(status, err)
 end subroutine
 
 ! ------------------------------------------------------------------------------
-subroutine ggl_physical_mass(this, x, q, mass, args)
+subroutine ggl_physical_mass(this, x, q, mass, args, err)
     !! Evaluates the physical mass callback, or supplies identity. A sparse
     !! physical callback is expanded to dense form. This private helper assumes
     !! the caller has checked array dimensions. Singular masses are diagnosed
@@ -391,12 +506,16 @@ subroutine ggl_physical_mass(this, x, q, mass, args)
         !! Physical N-by-N matrix, not the augmented singular matrix.
     class(*), intent(in), optional :: args
         !! Optional user-owned parameters forwarded to the callback.
+    type(ode_callback_error), intent(out) :: err
+        !! Physical mass callback status.
     type(csr_matrix) :: sparse
 
-    if (associated(this%mass_matrix)) then
-        call this%mass_matrix(x, q, mass, args)
-    else if (associated(this%sparse_mass_matrix)) then
-        call this%sparse_mass_matrix(x, q, sparse, args)
+    err = ode_callback_error()
+    if (associated(this%mass_matrix) .or. associated(this%mass_matrix_aware)) then
+        call this%ode_container%compute_mass_matrix(x, q, mass, args = args, err = err)
+    else if (associated(this%sparse_mass_matrix) .or. associated(this%sparse_mass_matrix_aware)) then
+        call this%ode_container%compute_sparse_mass_matrix(x, q, sparse, args = args, err = err)
+        if (err%error_flag /= 0) return
         if (size(sparse, 1) /= size(q) .or. size(sparse, 2) /= size(q)) &
             error stop DIFFEQ_MATRIX_SIZE_ERROR
         if (validate_csr_storage(sparse) /= 0) error stop DIFFEQ_INVALID_INPUT_ERROR
@@ -430,7 +549,7 @@ subroutine ggl_prepare_rhs_workspace(this, tid)
 end subroutine
 
 ! ------------------------------------------------------------------------------
-subroutine ggl_rhs(this, x, y, dydx, args)
+subroutine ggl_rhs(this, x, y, dydx, err, args)
     !! Assembles the four RHS blocks documented on [[ggl_container]]. The
     !! output is a mass-matrix RHS, not the full derivative z'. Only the
     !! physical mass is resolved to compute the acceleration residual.
@@ -445,37 +564,65 @@ subroutine ggl_rhs(this, x, y, dydx, args)
     real(real64), intent(out), dimension(:) :: dydx
         !! 2N+2M RHS entries, ordered as kinematics, momentum, stabilized
         !! position residual, and stabilized velocity residual.
+    type(ode_callback_error), intent(out) :: err
+        !! Callback failure; dydx is undefined when the flag is nonzero.
     class(*), intent(in), optional :: args
         !! Optional user parameters forwarded unchanged to every callback.
     integer :: coordinates, constraints, physical, tid
 
-    call this%check_state(y)
-    if (.not.this%get_is_ode_defined()) error stop DIFFEQ_NULL_POINTER_ERROR
-    if (size(dydx) /= size(y)) error stop DIFFEQ_ARRAY_SIZE_ERROR
+    err = ode_callback_error()
+    call this%check_state(y, err)
+    if (err%error_flag /= 0) return
+    if (associated(this%fcn_ad) .or. associated(this%fcn_ad_aware)) then
+        err = ode_callback_error(DIFFEQ_INVALID_OPERATION_ERROR)
+        return
+    end if
+    if (.not.this%get_is_ode_defined()) then
+        err = ode_callback_error(DIFFEQ_NULL_POINTER_ERROR)
+        return
+    end if
+    if (size(dydx) /= size(y)) then
+        err = ode_callback_error(DIFFEQ_ARRAY_SIZE_ERROR)
+        return
+    end if
     coordinates = this%m_coordinates
     constraints = this%m_constraints
     physical = 2 * coordinates
     call ggl_prepare_rhs_workspace(this, tid)
     associate(work => this%m_rhs_work(tid))
-    call this%constraints(x, y(1:coordinates), work%position, args)
-    call this%constraint_jacobian(x, y(1:coordinates), work%gradient, args)
+    call this%eval_constraints(x, y(1:coordinates), work%position, err = err, args = args)
+    if (err%error_flag /= 0) return
+    call this%eval_constraint_jacobian(x, y(1:coordinates), work%gradient, err = err, args = args)
+    if (err%error_flag /= 0) return
     work%qdot = y(coordinates+1:physical) + &
         matmul(transpose(work%gradient), y(physical+constraints+1:))
     dydx(1:coordinates) = work%qdot
-    call this%fcn(x, y(1:physical), dydx(coordinates+1:physical), args)
+    if (associated(this%fcn) .and. associated(this%fcn_aware)) then
+        err = ode_callback_error(DIFFEQ_INVALID_OPERATION_ERROR)
+        return
+    else if (associated(this%fcn)) then
+        call this%fcn(x, y(1:physical), dydx(coordinates+1:physical), args = args)
+    else
+        call this%fcn_aware(x, y(1:physical), dydx(coordinates+1:physical), err = err, args = args)
+        if (err%error_flag /= 0) return
+    end if
     dydx(coordinates+1:physical) = dydx(coordinates+1:physical) - &
         matmul(transpose(work%gradient), y(physical+1:physical+constraints))
     work%acceleration(:,1) = dydx(coordinates+1:physical)
-    if (associated(this%sparse_mass_matrix) .and. .not.associated(this%mass_matrix)) then
-        call ggl_sparse_physical_solve(this%sparse_mass_matrix, x, y(1:coordinates), &
-            work%acceleration, work%linear, args)
+    if ((associated(this%sparse_mass_matrix) .or. associated(this%sparse_mass_matrix_aware)) .and. &
+        .not.(associated(this%mass_matrix) .or. associated(this%mass_matrix_aware))) then
+        call ggl_sparse_physical_solve(this, x, y(1:coordinates), &
+            work%acceleration, work%linear, err = err, args = args)
+        if (err%error_flag /= 0) return
     else
         if (.not.allocated(work%mass)) allocate(work%mass(coordinates,coordinates))
-        call this%physical_mass(x, y(1:coordinates), work%mass, args)
+        call this%physical_mass(x, y(1:coordinates), work%mass, args = args, err = err)
+        if (err%error_flag /= 0) return
         call ggl_linear_solve(work%mass, work%acceleration, work%linear)
     end if
-    call this%constraint_curvature(x, y(1:coordinates), work%qdot, &
-        y(coordinates+1:physical), work%curvature, args)
+    call this%eval_curvature(x, y(1:coordinates), work%qdot, &
+        y(coordinates+1:physical), work%curvature, err = err, args = args)
+    if (err%error_flag /= 0) return
     dydx(physical+1:physical+constraints) = matmul(work%gradient, work%qdot) + this%m_alpha * work%position
     dydx(physical+constraints+1:) = work%curvature + matmul(work%gradient, work%acceleration(:,1)) + &
         this%m_beta * matmul(work%gradient, y(coordinates+1:physical))
@@ -483,7 +630,7 @@ subroutine ggl_rhs(this, x, y, dydx, args)
 end subroutine
 
 ! ------------------------------------------------------------------------------
-subroutine ggl_mass(this, x, y, m, args)
+subroutine ggl_mass(this, x, y, m, args, err)
     !! Assembles diag(I,M,0,0). Both multiplier blocks and their cross blocks
     !! are zero. No constraints or force callbacks are needed for this operation.
     !! Uninitialized/wrong state sizes or matrix sizes are diagnosed explicitly.
@@ -498,20 +645,30 @@ subroutine ggl_mass(this, x, y, m, args)
         !! causes DIFFEQ_MATRIX_SIZE_ERROR.
     class(*), intent(in), optional :: args
         !! Optional user parameters forwarded to the physical mass callback.
+    type(ode_callback_error), intent(out), optional :: err
+        !! Callback status; omitted status causes failures to stop execution.
     integer :: coordinates
+    type(ode_callback_error) :: status
 
-    call this%check_state(y)
-    if (size(m,1) /= size(y) .or. size(m,2) /= size(y)) &
-        error stop DIFFEQ_MATRIX_SIZE_ERROR
+    call this%check_state(y, status)
+    if (status%error_flag /= 0) then
+        call ggl_report_error(status, err)
+        return
+    end if
+    if (size(m,1) /= size(y) .or. size(m,2) /= size(y)) then
+        call ggl_report_error(ode_callback_error(DIFFEQ_MATRIX_SIZE_ERROR), err)
+        return
+    end if
     coordinates = this%m_coordinates
     m = 0.0d0
     m(1:coordinates,1:coordinates) = identity(coordinates)
     call this%physical_mass(x, y(1:coordinates), &
-        m(coordinates+1:2*coordinates,coordinates+1:2*coordinates), args)
+        m(coordinates+1:2*coordinates,coordinates+1:2*coordinates), args = args, err = status)
+    call ggl_report_error(status, err)
 end subroutine
 
 ! ------------------------------------------------------------------------------
-subroutine ggl_sparse_mass(this, x, y, m, args)
+subroutine ggl_sparse_mass(this, x, y, m, args, err)
     !! Assembles the sparse augmented matrix diag(I,M,0,0) from the physical
     !! mass. Dense and sparse physical callbacks follow the same precedence as
     !! ggl_mass; without either callback the physical matrix is identity.
@@ -525,19 +682,36 @@ subroutine ggl_sparse_mass(this, x, y, m, args)
         !! Sparse augmented matrix with side length 2N+2M.
     class(*), intent(in), optional :: args
         !! Optional user parameters forwarded to the physical mass callback.
+    type(ode_callback_error), intent(out), optional :: err
+        !! Callback status; omitted status causes failures to stop execution.
     type(csr_matrix) :: physical
     integer :: coordinates, total, i, nnz
     real(real64), allocatable, dimension(:,:) :: dense
+    type(ode_callback_error) :: status
 
-    call this%check_state(y)
+    status = ode_callback_error()
+    if (present(err)) err = status
+    call this%check_state(y, status)
+    if (status%error_flag /= 0) then
+        call ggl_report_error(status, err)
+        return
+    end if
     coordinates = this%m_coordinates
     total = size(y)
-    if (associated(this%mass_matrix)) then
+    if (associated(this%mass_matrix) .or. associated(this%mass_matrix_aware)) then
         allocate(dense(coordinates, coordinates))
-        call this%mass_matrix(x, y(1:coordinates), dense, args)
+        call this%ode_container%compute_mass_matrix(x, y(1:coordinates), dense, args = args, err = status)
+        if (status%error_flag /= 0) then
+            call ggl_report_error(status, err)
+            return
+        end if
         physical = dense_to_csr(dense)
-    else if (associated(this%sparse_mass_matrix)) then
-        call this%sparse_mass_matrix(x, y(1:coordinates), physical, args)
+    else if (associated(this%sparse_mass_matrix) .or. associated(this%sparse_mass_matrix_aware)) then
+        call this%ode_container%compute_sparse_mass_matrix(x, y(1:coordinates), physical, args = args, err = status)
+        if (status%error_flag /= 0) then
+            call ggl_report_error(status, err)
+            return
+        end if
     else
         physical = dense_to_csr(identity(coordinates))
     end if
@@ -559,11 +733,12 @@ subroutine ggl_sparse_mass(this, x, y, m, args)
 end subroutine
 
 ! ------------------------------------------------------------------------------
-function ggl_validate(this, x, y, tolerance, args) result(rst)
+function ggl_validate(this, x, y, tolerance, args, err) result(rst)
     !! Checks max(abs(g)) and max(abs(Gv)) against one absolute tolerance.
     !! This tests physical position/velocity consistency, not the multiplier
     !! equations, and never changes the state. Choose units/scaling so one
     !! tolerance is meaningful for both residuals. Nonfinite residuals fail.
+    !! Callback failure returns false and sets err, or stops if err is absent.
     class(ggl_container), intent(inout) :: this
         !! Initialized container; only constraints and their Jacobian are needed.
     real(real64), intent(in) :: x
@@ -575,31 +750,53 @@ function ggl_validate(this, x, y, tolerance, args) result(rst)
         !! cause DIFFEQ_INVALID_INPUT_ERROR.
     class(*), intent(in), optional :: args
         !! Optional user parameters forwarded without using internal workspace.
+    type(ode_callback_error), intent(out), optional :: err
+        !! Callback status; omitted status causes failures to stop execution.
     logical :: rst
         !! True when both physical residuals are finite and within tolerance.
     real(real64), allocatable, dimension(:) :: position, velocity
     real(real64), allocatable, dimension(:,:) :: gradient
+    type(ode_callback_error) :: status
 
-    call this%check_state(y)
+    if (present(err)) err = ode_callback_error()
+    rst = .false.
+    call this%check_state(y, status)
+    if (status%error_flag /= 0) then
+        call ggl_report_error(status, err)
+        return
+    end if
     if (.not.ieee_is_finite(tolerance)) error stop DIFFEQ_INVALID_INPUT_ERROR
     if (tolerance < 0.0d0) error stop DIFFEQ_INVALID_INPUT_ERROR
-    if (.not.associated(this%constraints) .or. .not.associated(this%constraint_jacobian)) &
-        error stop DIFFEQ_NULL_POINTER_ERROR
+    if (.not.(associated(this%constraints) .or. associated(this%constraints_aware)) .or. &
+        .not.(associated(this%constraint_jacobian) .or. associated(this%constraint_jacobian_aware))) then
+        call ggl_report_error(ode_callback_error(DIFFEQ_NULL_POINTER_ERROR), err)
+        return
+    end if
     allocate(position(this%m_constraints), velocity(this%m_constraints), &
         gradient(this%m_constraints,this%m_coordinates))
-    call this%constraints(x, y(1:this%m_coordinates), position, args)
-    call this%constraint_jacobian(x, y(1:this%m_coordinates), gradient, args)
+    call this%eval_constraints(x, y(1:this%m_coordinates), position, err = status, args = args)
+    if (status%error_flag /= 0) then
+        call ggl_report_error(status, err)
+        return
+    end if
+    call this%eval_constraint_jacobian(x, y(1:this%m_coordinates), gradient, err = status, args = args)
+    if (status%error_flag /= 0) then
+        call ggl_report_error(status, err)
+        return
+    end if
     velocity = matmul(gradient, y(this%m_coordinates+1:2*this%m_coordinates))
     rst = all(ieee_is_finite(position)) .and. all(ieee_is_finite(velocity))
     rst = rst .and. maxval(abs(position)) <= tolerance .and. maxval(abs(velocity)) <= tolerance
 end function
 
 ! ------------------------------------------------------------------------------
-subroutine ggl_initialize_multipliers(this, x, y, args)
+subroutine ggl_initialize_multipliers(this, x, y, args, err)
     !! Computes mu and lambda to satisfy the two stabilized algebraic rows
     !! for the supplied q and v. Coordinates and physical velocities are not
     !! projected or changed, even if they violate the original constraints.
     !! Singular GG^T, physical mass, or GM^{-1}G^T causes SINGULAR_MATRIX.
+    !! Callback failure leaves y unchanged and is returned in err, or stops
+    !! execution when err is absent.
     class(ggl_container), intent(inout) :: this
         !! Initialized container with all required callbacks assigned.
     real(real64), intent(in) :: x
@@ -609,10 +806,27 @@ subroutine ggl_initialize_multipliers(this, x, y, args)
         !! output multipliers are algebraically consistent to solve accuracy.
     class(*), intent(in), optional :: args
         !! Optional user-owned parameters forwarded to model callbacks.
+    type(ode_callback_error), intent(out), optional :: err
+        !! Callback status; omitted status causes failures to stop execution.
     integer :: coordinates, constraints, physical
+    type(ode_callback_error) :: status
+    real(real64) :: trial(size(y))
 
-    call this%check_state(y)
-    if (.not.this%get_is_ode_defined()) error stop DIFFEQ_NULL_POINTER_ERROR
+    if (present(err)) err = ode_callback_error()
+    trial = y
+    call this%check_state(y, status)
+    if (status%error_flag /= 0) then
+        call ggl_report_error(status, err)
+        return
+    end if
+    if (associated(this%fcn_ad) .or. associated(this%fcn_ad_aware)) then
+        call ggl_report_error(ode_callback_error(DIFFEQ_INVALID_OPERATION_ERROR), err)
+        return
+    end if
+    if (.not.this%get_is_ode_defined()) then
+        call ggl_report_error(ode_callback_error(DIFFEQ_NULL_POINTER_ERROR), err)
+        return
+    end if
     coordinates = this%m_coordinates
     constraints = this%m_constraints
     physical = 2 * coordinates
@@ -622,41 +836,65 @@ subroutine ggl_initialize_multipliers(this, x, y, args)
             work%gradient(constraints,coordinates), work%inverse_gradient(coordinates,constraints), &
             work%multiplier(constraints,1), work%constraint_matrix(constraints,constraints))
     end if
-    call this%constraints(x, y(1:coordinates), work%position, args)
-    call this%constraint_jacobian(x, y(1:coordinates), work%gradient, args)
+    call this%eval_constraints(x, trial(1:coordinates), work%position, err = status, args = args)
+    if (status%error_flag /= 0) then
+        call ggl_report_error(status, err)
+        return
+    end if
+    call this%eval_constraint_jacobian(x, trial(1:coordinates), work%gradient, err = status, args = args)
+    if (status%error_flag /= 0) then
+        call ggl_report_error(status, err)
+        return
+    end if
     work%multiplier(:,1) = -matmul(work%gradient, y(coordinates+1:physical)) - this%m_alpha * work%position
     work%constraint_matrix = matmul(work%gradient, transpose(work%gradient))
     call ggl_linear_solve(work%constraint_matrix, work%multiplier, work%constraint_linear)
-    y(physical+constraints+1:) = work%multiplier(:,1)
-    y(physical+1:physical+constraints) = 0.0d0
-    call this%compute_rhs(x, y, work%rhs, args)
+    trial(physical+constraints+1:) = work%multiplier(:,1)
+    trial(physical+1:physical+constraints) = 0.0d0
+    call this%compute_rhs(x, trial, work%rhs, err = status, args = args)
+    if (status%error_flag /= 0) then
+        call ggl_report_error(status, err)
+        return
+    end if
     work%inverse_gradient = transpose(work%gradient)
-    if (associated(this%sparse_mass_matrix) .and. .not.associated(this%mass_matrix)) then
-        call ggl_sparse_physical_solve(this%sparse_mass_matrix, x, y(1:coordinates), &
-            work%inverse_gradient, work%physical_linear, args)
+    if ((associated(this%sparse_mass_matrix) .or. associated(this%sparse_mass_matrix_aware)) .and. &
+        .not.(associated(this%mass_matrix) .or. associated(this%mass_matrix_aware))) then
+        call ggl_sparse_physical_solve(this, x, trial(1:coordinates), &
+            work%inverse_gradient, work%physical_linear, err = status, args = args)
+        if (status%error_flag /= 0) then
+            call ggl_report_error(status, err)
+            return
+        end if
     else
         if (.not.allocated(work%mass)) allocate(work%mass(coordinates,coordinates))
-        call this%physical_mass(x, y(1:coordinates), work%mass, args)
+        call this%physical_mass(x, trial(1:coordinates), work%mass, args = args, err = status)
+        if (status%error_flag /= 0) then
+            call ggl_report_error(status, err)
+            return
+        end if
         call ggl_linear_solve(work%mass, work%inverse_gradient, work%physical_linear)
     end if
     work%multiplier(:,1) = work%rhs(physical+constraints+1:)
     work%constraint_matrix = matmul(work%gradient, work%inverse_gradient)
     call ggl_linear_solve(work%constraint_matrix, work%multiplier, work%constraint_linear)
-    y(physical+1:physical+constraints) = work%multiplier(:,1)
+    trial(physical+1:physical+constraints) = work%multiplier(:,1)
+    y = trial
     end associate
 end subroutine
 
 ! ------------------------------------------------------------------------------
-subroutine ggl_sparse_physical_solve(mass_callback, x, q, rhs, work, args)
-    procedure(ode_sparse_mass_matrix) :: mass_callback
+subroutine ggl_sparse_physical_solve(this, x, q, rhs, work, err, args)
+    class(ggl_container), intent(inout) :: this
     real(real64), intent(in) :: x, q(:)
     real(real64), intent(inout) :: rhs(:,:)
     type(ggl_linear_workspace), intent(inout) :: work
+    type(ode_callback_error), intent(out) :: err
     class(*), intent(in), optional :: args
     integer :: flag, column, n
 
     n = size(q)
-    call mass_callback(x, q, work%sparse_mass, args)
+    call this%ode_container%compute_sparse_mass_matrix(x, q, work%sparse_mass, args = args, err = err)
+    if (err%error_flag /= 0) return
     if (size(work%sparse_mass, 1) /= n .or. size(work%sparse_mass, 2) /= n) &
         error stop DIFFEQ_MATRIX_SIZE_ERROR
     if (.not.allocated(work%sparse_solution)) allocate(work%sparse_solution(n))
@@ -670,6 +908,17 @@ subroutine ggl_sparse_physical_solve(mass_callback, x, q, rhs, work, args)
         if (flag /= 0) error stop flag
         rhs(:,column) = work%sparse_solution
     end do
+end subroutine
+
+! ------------------------------------------------------------------------------
+subroutine ggl_report_error(status, err)
+    type(ode_callback_error), intent(in) :: status
+    type(ode_callback_error), intent(out), optional :: err
+    if (present(err)) then
+        err = status
+    else if (status%error_flag /= 0) then
+        error stop status%error_flag
+    end if
 end subroutine
 
 ! ------------------------------------------------------------------------------

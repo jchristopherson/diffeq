@@ -55,7 +55,7 @@ module diffeq_tsitouras
 
 contains
 ! ------------------------------------------------------------------------------
-subroutine tsit_pre_step(this, prevs, sys, h, x, y, f, args)
+subroutine tsit_pre_step(this, prevs, sys, h, x, y, f, args, err)
     !! Placeholder routine for any pre-step actions.
     class(tsitouras_54), intent(inout) :: this
         !! The tsitouras_54 object.
@@ -74,6 +74,8 @@ subroutine tsit_pre_step(this, prevs, sys, h, x, y, f, args)
     real(real64), intent(in), dimension(:) :: f
         !! An N-element array containing the values of the derivatives
         !! at x.
+    type(ode_callback_error), intent(out) :: err
+        !! Callback status; numerical outputs are undefined on failure.
     class(*), intent(in), optional :: args
         !! An optional argument that can be used to pass information
         !! in and out of the differential equation subroutine.
@@ -114,7 +116,7 @@ pure function tsit_get_stage_count(this) result(rst)
 end function
 
 ! ------------------------------------------------------------------------------
-subroutine tsit_attempt_step(this, sys, h, x, y, f, yn, fn, yerr, k, args)
+subroutine tsit_attempt_step(this, sys, h, x, y, f, yn, fn, yerr, k, args, err)
     use diffeq_tsit45_constants
     !! Attempts an integration step for this integrator.
     !!
@@ -146,6 +148,8 @@ subroutine tsit_attempt_step(this, sys, h, x, y, f, yn, fn, yerr, k, args)
         !! of the error in each equation.
     real(real64), intent(out), dimension(:,:) :: k
         !! An N-by-NSTAGES matrix containing the derivatives at each stage.
+    type(ode_callback_error), intent(out) :: err
+        !! Callback status; numerical outputs are undefined on failure.
     class(*), intent(in), optional :: args
         !! An optional argument that can be used to pass information
         !! in and out of the differential equation subroutine.
@@ -166,8 +170,9 @@ subroutine tsit_attempt_step(this, sys, h, x, y, f, yn, fn, yerr, k, args)
         do j = 1, i - 1
             yn = yn + h * tsit_a(i,j) * k(:,j)
         end do
-        call sys%compute_rhs(x + tsit_c(i) * h, yn, k(:,i), args)
+        call sys%compute_rhs(x + tsit_c(i) * h, yn, k(:,i), err = err, args = args)
         call this%log_function_evaluation()
+        if (err%error_flag /= 0) return
     end do
 
     ! Form the solution estimate and the error estimate
@@ -179,12 +184,13 @@ subroutine tsit_attempt_step(this, sys, h, x, y, f, yn, fn, yerr, k, args)
     end do
 
     ! The FSAL stage supplies the derivatives at the end of the step
-    call sys%compute_rhs(x + h, yn, fn, args)
+    call sys%compute_rhs(x + h, yn, fn, err = err, args = args)
     call this%log_function_evaluation()
+    if (err%error_flag /= 0) return
 end subroutine
 
 ! ------------------------------------------------------------------------------
-subroutine tsit_post_step(this, sys, dense, x, xn, y, yn, f, fn, k, args)
+subroutine tsit_post_step(this, sys, dense, x, xn, y, yn, f, fn, k, args, err)
     !! Placeholder routine for any post-step actions.
     !!
     !! The interpolation for this integrator requires only the solution and
@@ -210,6 +216,8 @@ subroutine tsit_post_step(this, sys, dense, x, xn, y, yn, f, fn, k, args)
         !! An N-element array containing the derivatives at xn.
     real(real64), intent(inout), dimension(:,:) :: k
         !! An N-by-NSTAGES matrix containing the derivatives at each stage.
+    type(ode_callback_error), intent(out) :: err
+        !! Callback status; numerical outputs are undefined on failure.
     class(*), intent(in), optional :: args
         !! An optional argument that can be used to pass information
         !! in and out of the differential equation subroutine.
