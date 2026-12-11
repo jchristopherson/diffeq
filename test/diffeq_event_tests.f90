@@ -86,7 +86,7 @@ program diffeq_event_tests
     root_b = x_start + 0.3d0 * (x_end - x_start)
     callback_count = 0
     event_callback_calls = 0
-    found = event_solver%find_event(model%event_function, integrator, 2, &
+    found = event_solver%find_event_legacy(model%event_function, integrator, 2, &
         x_start, y1, x_end, y2, event_x, event_y, callback_count)
     call check(found, "forward event found")
     call check(abs(event_x - root_b) < 1.0d-9, "earliest forward event")
@@ -95,14 +95,14 @@ program diffeq_event_tests
 
     root_a = x_end + 1.0d0
     root_b = x_end
-    found = event_solver%find_event(model%event_function, integrator, 2, &
+    found = event_solver%find_event_legacy(model%event_function, integrator, 2, &
         x_start, y1, x_end, y2, event_x, event_y)
     call check(found .and. abs(event_x - x_end) < 1.0d-12, &
         "terminal endpoint remains a valid event")
 
     event_mode = 3
     root_b = x_start + 0.4d0 * (x_end - x_start)
-    found = event_solver%find_event(model%event_function, integrator, 2, &
+    found = event_solver%find_event_legacy(model%event_function, integrator, 2, &
         x_start, y1, x_end, y2, event_x, event_y)
     call check(found .and. abs(event_x - root_b) < 1.0d-9, &
         "found event selected when another channel has no root")
@@ -114,14 +114,14 @@ program diffeq_event_tests
     event_mode = 1
     root_a = x_start + 0.7d0 * (x_end - x_start)
     root_b = x_start + 0.3d0 * (x_end - x_start)
-    found = event_solver%find_event(model%event_function, integrator, 2, &
+    found = event_solver%find_event_legacy(model%event_function, integrator, 2, &
         x_start, y1, x_end, y2, event_x, event_y)
     call check(found, "reverse event found")
     call check(abs(event_x - root_b) < 1.0d-9, "earliest reverse event")
     call check(abs(event_y(1) - event_x) < 1.0d-12, "reverse event state")
 
     event_mode = 2
-    found = event_solver%find_event(model%event_function, integrator, 2, &
+    found = event_solver%find_event_legacy(model%event_function, integrator, 2, &
         x_start, y1, x_end, y2, event_x, event_y)
     call check(.not.found, "no event found")
     call check(ieee_is_nan(event_x) .and. all(ieee_is_nan(event_y)), &
@@ -466,17 +466,17 @@ contains
             model%event_function => event_values_callback
             select case (name)
             case ("neqn")
-                status = event_solver%find_event(model%event_function, &
+                status = event_solver%find_event_legacy(model%event_function, &
                     integrator, 0, 0.0d0, [0.0d0], 1.0d0, [1.0d0], x, y)
             case ("equal_bounds")
-                status = event_solver%find_event(model%event_function, &
+                status = event_solver%find_event_legacy(model%event_function, &
                     integrator, 1, 0.0d0, [0.0d0], 0.0d0, [0.0d0], x, y)
             case ("y2_size")
-                status = event_solver%find_event(model%event_function, &
+                status = event_solver%find_event_legacy(model%event_function, &
                     integrator, 1, 0.0d0, [0.0d0], 1.0d0, [1.0d0, 2.0d0], &
                     x, y)
             case ("y_size")
-                status = event_solver%find_event(model%event_function, &
+                status = event_solver%find_event_legacy(model%event_function, &
                     integrator, 1, 0.0d0, [0.0d0], 1.0d0, [1.0d0], x, &
                     wrong_y)
             case default

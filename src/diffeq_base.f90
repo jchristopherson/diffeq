@@ -494,8 +494,8 @@ module diffeq_base
             !! Determines if an event is suspected to exist within the &
             !! specified bracket.
         procedure, private :: oes_find_event
-        procedure, private :: oes_find_event_legacy
-        generic, public :: find_event => oes_find_event, oes_find_event_legacy
+        procedure, public :: find_event_legacy => oes_find_event_legacy
+        generic, public :: find_event => oes_find_event, find_event_legacy
             !! Finds events using a container or a legacy event callback.
         procedure, private :: find_channel_event => oes_find_single_channel_event
     end type
@@ -2256,7 +2256,8 @@ function oes_find_event_legacy(this, fcn, integrator, neqn, x1, y1, x2, y2, x, y
     args, err) result(rst)
     !! Legacy callback form of `find_event`, dispatched through a container.
     !! It has the same output, error, and statistics behavior as the
-    !! container-based form.
+    !! container-based form. Call `find_event_legacy` directly if the compiler
+    !! cannot resolve a procedure pointer argument through the generic.
     class(ode_event_solver), intent(inout) :: this
         !! The event solver.
     procedure(ode_event_function), intent(in), pointer :: fcn
