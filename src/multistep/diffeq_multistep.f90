@@ -1767,8 +1767,12 @@ subroutine mi_ode_solver(this, sys, x, iv, store_iv, err, args)
 
         ! Detect events
         if (find_events) then
-            event_found = this%event_solver%find_event(sys%event_function, &
-                this, nevents, xo, y, xn, yn, xe, ye, args = args)
+            event_found = this%event_solver%find_event(sys, &
+                this, nevents, xo, y, xn, yn, xe, ye, args = args, err = status)
+            if (status%error_flag /= 0) then
+                call this%invalidate_dense_output()
+                goto 900
+            end if
             if (event_found) then
                 if (dense) then
                     interp_event : do while (j <= n .and. &
