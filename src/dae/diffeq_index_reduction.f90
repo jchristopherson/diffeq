@@ -62,7 +62,9 @@ module diffeq_index_reduction
     private
     public :: ggl_container
     public :: dae_algebraic_constraints
+    public :: dae_algebraic_constraints_aware
     public :: dae_constraint_curvature
+    public :: dae_constraint_curvature_aware
 
     abstract interface
         subroutine dae_algebraic_constraints(x, y, g, args)
@@ -110,6 +112,17 @@ module diffeq_index_reduction
                 !! argument is not reserved for index-reduction workspace.
         end subroutine
 
+        subroutine dae_algebraic_constraints_aware(x, y, g, err, args)
+            !! Status-aware constraint residual callback. Nonzero residuals
+            !! are valid values and do not by themselves indicate failure.
+            import real64, ode_callback_error
+            real(real64), intent(in) :: x
+            real(real64), intent(in) :: y(:)
+            real(real64), intent(out) :: g(:)
+            type(ode_callback_error), intent(out) :: err
+            class(*), intent(in), optional :: args
+        end subroutine
+
         subroutine dae_constraint_curvature(x, q, direction, v, curvature, args)
             !! Evaluates \(DG(q)[\mathrm{direction}]v\), without including
             !! \(G\dot v\). Each component is
@@ -132,6 +145,16 @@ module diffeq_index_reduction
                 !! M curvature terms in the order of the constraint callback.
             class(*), intent(in), optional :: args
                 !! Optional user-owned parameters, forwarded unchanged.
+        end subroutine
+
+        subroutine dae_constraint_curvature_aware(x, q, direction, v, curvature, err, args)
+            !! Status-aware constraint curvature callback.
+            import real64, ode_callback_error
+            real(real64), intent(in) :: x
+            real(real64), intent(in) :: q(:), direction(:), v(:)
+            real(real64), intent(out) :: curvature(:)
+            type(ode_callback_error), intent(out) :: err
+            class(*), intent(in), optional :: args
         end subroutine
     end interface
 
