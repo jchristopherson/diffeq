@@ -282,7 +282,8 @@ subroutine ssi_ode_solver(this, sys, x, iv, store_iv, err, args)
         !! This can be useful in cases of event detection where a 
         !! restart of the integrator is desired.
     type(ode_callback_error), intent(out), optional :: err
-        !! Callback status; failure stops execution if this argument is absent.
+        !! Callback, minimum-step, or step-limit status; failure stops
+        !! execution if this argument is absent.
     class(*), intent(in), optional, target :: args
         !! An optional argument that can be used to pass information
         !! in and out of the differential equation subroutine.
@@ -301,6 +302,7 @@ subroutine ssi_ode_solver(this, sys, x, iv, store_iv, err, args)
     call this%invalidate_dense_output()
     nevents = sys%get_event_equation_count()
     find_events = sys%get_is_ode_event_function_defined() .and. nevents > 0
+    call this%set_integration_successful(.false.)
 
     ! Input Checking
     if (n < 2) error stop DIFFEQ_ARRAY_SIZE_ERROR
@@ -365,7 +367,8 @@ subroutine ssi_ode_solver(this, sys, x, iv, store_iv, err, args)
         ei = this%compute_error_norm(y, yn, yerr)
 
         ! Determine the next step size
-        h = this%estimate_next_step_size(ei, eold, h, xo)
+        h = this%estimate_next_step_size(ei, eold, h, xo, err = status)
+        if (status%error_flag /= 0) goto 900
 
         ! Reject the step?
         success = ei <= 1.0d0
@@ -469,11 +472,13 @@ subroutine ssi_ode_solver(this, sys, x, iv, store_iv, err, args)
     end do
 
     ! If we're here, the solver has run out of allowable steps
-    error stop DIFFEQ_ITERATION_COUNT_EXCEEDED_ERROR
+    status = ode_callback_error(DIFFEQ_ITERATION_COUNT_EXCEEDED_ERROR, .false.)
+    goto 900
 
     ! End
 100 continue
     end associate
+    call this%set_integration_successful(.true.)
     return
 900 continue
     if (present(err)) then

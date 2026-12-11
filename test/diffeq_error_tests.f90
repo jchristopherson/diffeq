@@ -23,12 +23,14 @@ program diffeq_error_tests
     type(bdf) :: bdf_integrator
     type(adams) :: adams_integrator
     type(kennedy_carpenter_4) :: kc_integrator
+    type(rosenbrock) :: rosenbrock_integrator
     type(ode_container) :: mdl
     type(ggl_container) :: ggl_mdl
     real(real64), dimension(8) :: ggl_state, ggl_rhs
     real(real64), dimension(8,8) :: ggl_mass
     type(csr_matrix) :: ggl_sparse_mass
     type(ode_callback_error) :: status
+    real(real64) :: next_step, previous_error
     logical :: consistent
 
     call get_command_argument(1, test_name)
@@ -42,6 +44,26 @@ program diffeq_error_tests
         mdl%fcn => constant_ode
         call integrator%set_step_limit(0)
         call integrator%solve(mdl, [0.0d0, 1.0d0], [0.0d0])
+    case ("small_step_singlestep")
+        mdl%fcn => constant_ode
+        call integrator%set_minimum_step_size(1.0d0)
+        call integrator%solve(mdl, [0.0d0, 1.0d0], [0.0d0])
+    case ("small_step_rosenbrock")
+        mdl%fcn => constant_ode
+        call rosenbrock_integrator%set_minimum_step_size(1.0d0)
+        call rosenbrock_integrator%solve(mdl, [0.0d0, 1.0d0], [0.0d0])
+    case ("small_step_multistep")
+        mdl%fcn => constant_ode
+        call adams_integrator%set_minimum_step_size(1.0d0)
+        call adams_integrator%solve(mdl, [0.0d0, 1.0d0], [0.0d0])
+    case ("small_step_estimate")
+        previous_error = 1.0d0
+        call integrator%set_minimum_step_size(1.0d0)
+        next_step = integrator%estimate_next_step_size(2.0d0, previous_error, 0.1d0, 0.0d0)
+    case ("small_step_rosenbrock_estimate")
+        previous_error = 1.0d0
+        call rosenbrock_integrator%set_minimum_step_size(1.0d0)
+        next_step = rosenbrock_integrator%estimate_next_step_size(2.0d0, previous_error, 0.1d0, 0.0d0)
     case ("tolerance_size")
         mdl%fcn => constant_ode
         call integrator%set_absolute_tolerance([1.0d-6, 1.0d-6])

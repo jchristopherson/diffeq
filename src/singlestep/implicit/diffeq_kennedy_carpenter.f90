@@ -161,7 +161,8 @@ subroutine kc_solve(this, sys, x, iv, store_iv, err, args)
         !! An optional argument that can be used to pass information
         !! in and out of the differential equation subroutine.
     type(ode_callback_error), intent(out), optional :: err
-        !! Callback status; omitted status causes failures to stop execution.
+        !! Callback, minimum-step, or step-limit status; omitted status causes
+        !! failures to stop execution.
 
     this%m_massComputed = .false.
     this%m_haveFactor = .false.

@@ -276,9 +276,14 @@ recoverable.
 Pass `err=status` to `solve` to receive callback failures. Solvers return
 immediately on any failure, including recoverable ones, and preserve the flag
 unchanged; they do not retry. The result buffer contains only previously
-accepted points. If `err` is omitted, callback failure stops execution. Existing
-ordinary callbacks and the C API remain unchanged. Other solver errors retain
-their documented behavior.
+accepted points. Minimum-step and step-limit failures also return through `err`
+with `recoverable_error = .false.`. If `err` is omitted, these failures stop
+execution. Existing ordinary callbacks and the C API remain unchanged. Other
+solver errors retain their documented behavior.
+
+The public `estimate_next_step_size` method also accepts optional `err` for a
+minimum-step failure; omitting it retains the error-stop behavior. Integrator
+extensions overriding this method must accept the optional argument.
 
 ```fortran
 type(ode_callback_error) :: status

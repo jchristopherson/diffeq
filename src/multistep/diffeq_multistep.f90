@@ -1614,7 +1614,8 @@ subroutine mi_ode_solver(this, sys, x, iv, store_iv, err, args)
         !! An optional argument that can be used to pass information
         !! in and out of the differential equation subroutine.
     type(ode_callback_error), intent(out), optional :: err
-        !! Callback status; omitted status causes failures to stop execution.
+        !! Callback, minimum-step, or step-limit status; omitted status causes
+        !! failures to stop execution.
 
     ! Local Variables
     logical :: dense, need_dense, converged, forward, find_events, &
@@ -1630,6 +1631,7 @@ subroutine mi_ode_solver(this, sys, x, iv, store_iv, err, args)
     call this%invalidate_dense_output()
     nevents = sys%get_event_equation_count()
     find_events = sys%get_is_ode_event_function_defined() .and. nevents > 0
+    call this%set_integration_successful(.false.)
 
     ! Input Checking
     if (n < 2) error stop DIFFEQ_ARRAY_SIZE_ERROR
@@ -1723,7 +1725,10 @@ subroutine mi_ode_solver(this, sys, x, iv, store_iv, err, args)
             this%m_stepsAtOrder = 0
             h = 2.5d-1 * h
             if (nfail >= 3) this%m_order = 1
-            if (abs(h) < minstep) error stop DIFFEQ_STEP_SIZE_TOO_SMALL_ERROR
+            if (abs(h) < minstep) then
+                status = ode_callback_error(DIFFEQ_STEP_SIZE_TOO_SMALL_ERROR, .false.)
+                goto 900
+            end if
             call this%log_failed_step()
             cycle
         end if
@@ -1746,7 +1751,10 @@ subroutine mi_ode_solver(this, sys, x, iv, store_iv, err, args)
                 h = 2.5d-1 * h
             end if
             if (nfail >= 3) this%m_order = 1
-            if (abs(h) < minstep) error stop DIFFEQ_STEP_SIZE_TOO_SMALL_ERROR
+            if (abs(h) < minstep) then
+                status = ode_callback_error(DIFFEQ_STEP_SIZE_TOO_SMALL_ERROR, .false.)
+                goto 900
+            end if
             call this%log_failed_step()
             cycle
         end if
@@ -1784,6 +1792,7 @@ subroutine mi_ode_solver(this, sys, x, iv, store_iv, err, args)
                     end do interp_event
                 end if
                 call this%append_to_buffer(xe, ye)
+                call this%set_integration_successful(.true.)
                 return
             end if
         end if
@@ -1812,14 +1821,20 @@ subroutine mi_ode_solver(this, sys, x, iv, store_iv, err, args)
         end if
 
         ! Are we done?
-        if ((xmax - x(1)) * (xn - xmax) >= 0.0d0) return
+        if ((xmax - x(1)) * (xn - xmax) >= 0.0d0) then
+            call this%set_integration_successful(.true.)
+            return
+        end if
 
         ! Choose the order and step size for the next step
         call this%adjust_order_and_step(y, yn, e, h)
         if (abs(h) > this%get_maximum_step_size()) then
             h = sign(this%get_maximum_step_size(), h)
         end if
-        if (abs(h) < minstep) error stop DIFFEQ_STEP_SIZE_TOO_SMALL_ERROR
+        if (abs(h) < minstep) then
+            status = ode_callback_error(DIFFEQ_STEP_SIZE_TOO_SMALL_ERROR, .false.)
+            goto 900
+        end if
 
         ! Update for the next step
         xo = xn
@@ -1828,7 +1843,8 @@ subroutine mi_ode_solver(this, sys, x, iv, store_iv, err, args)
     end do
 
     ! If we're here, the solver has run out of allowable steps
-    error stop DIFFEQ_ITERATION_COUNT_EXCEEDED_ERROR
+    status = ode_callback_error(DIFFEQ_ITERATION_COUNT_EXCEEDED_ERROR, .false.)
+    goto 900
     end associate
     return
 900 continue

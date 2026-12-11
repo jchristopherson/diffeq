@@ -129,7 +129,8 @@ subroutine rbrk_solve(this, sys, x, iv, store_iv, err, args)
         !! An optional argument that can be used to pass information
         !! in and out of the differential equation subroutine.
     type(ode_callback_error), intent(out), optional :: err
-        !! Callback status; omitted status causes failures to stop execution.
+        !! Callback, minimum-step, or step-limit status; omitted status causes
+        !! failures to stop execution.
 
     this%m_massComputed = .false.
     this%m_firstStep = .true.
@@ -556,9 +557,10 @@ pure function rbrk_get_stage_count(this) result(rst)
 end function
 
 ! ------------------------------------------------------------------------------
-function rbrk_next_step(this, e, eold, h, x) result(rst)
+function rbrk_next_step(this, e, eold, h, x, err) result(rst)
     !! Estimates the next step size based upon the current and previous error
-    !! estimates.
+    !! estimates. A step below the minimum returns an error through `err`,
+    !! or stops execution if `err` is omitted.
     class(rosenbrock), intent(inout) :: this
         !! The rosenbrock object.
     real(real64), intent(in) :: e
@@ -570,6 +572,8 @@ function rbrk_next_step(this, e, eold, h, x) result(rst)
         !! The current step size.
     real(real64), intent(in) :: x
         !! The current independent variable value.
+    type(ode_callback_error), intent(out), optional :: err
+        !! Step-size status; omitted status causes failures to stop execution.
     real(real64) :: rst
         !! The new step size estimate.
 
@@ -581,6 +585,7 @@ function rbrk_next_step(this, e, eold, h, x) result(rst)
     real(real64) :: safe, fac, facpred, maxstep, minstep
 
     ! Initialization
+    if (present(err)) err = ode_callback_error()
     safe = this%get_step_size_factor()
     maxstep = this%get_maximum_step_size()
     minstep = this%get_minimum_step_size()
@@ -615,7 +620,13 @@ function rbrk_next_step(this, e, eold, h, x) result(rst)
     end if
 
     if (abs(rst) > maxstep) rst = sign(maxstep, h)
-    if (abs(rst) < minstep) error stop DIFFEQ_STEP_SIZE_TOO_SMALL_ERROR
+    if (abs(rst) < minstep) then
+        if (present(err)) then
+            err = ode_callback_error(DIFFEQ_STEP_SIZE_TOO_SMALL_ERROR)
+        else
+            error stop DIFFEQ_STEP_SIZE_TOO_SMALL_ERROR
+        end if
+    end if
 end function
 
 ! ------------------------------------------------------------------------------

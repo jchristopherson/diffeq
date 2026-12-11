@@ -682,7 +682,8 @@ module diffeq_base
             type(ode_callback_error), intent(out), optional :: err
                 !! Callback failure information. Solvers return immediately on
                 !! any nonzero callback flag, including recoverable failures.
-                !! If omitted, callback failure stops execution. Pass by keyword.
+                !! Callback, minimum-step, or step-limit status. If omitted,
+                !! these failures stop execution. Pass by keyword.
             class(*), intent(in), optional, target :: args
                 !! An optional argument that can be used to pass information
                 !! in and out of the differential equation subroutine.
@@ -1190,7 +1191,7 @@ subroutine oc_eval_rhs(this, x, y, dydx, err, args)
 
     err = ode_callback_error()
     if (size(dydx) /= size(y)) then
-        err = ode_callback_error(DIFFEQ_ARRAY_SIZE_ERROR, .true.)
+        err = ode_callback_error(DIFFEQ_ARRAY_SIZE_ERROR, .false.)
         return
     end if
     if (count([associated(this%fcn), associated(this%fcn_ad), &
@@ -1199,7 +1200,7 @@ subroutine oc_eval_rhs(this, x, y, dydx, err, args)
         return
     end if
     if (.not.this%get_is_ode_defined()) then
-        err = ode_callback_error(DIFFEQ_NULL_POINTER_ERROR, .true.)
+        err = ode_callback_error(DIFFEQ_NULL_POINTER_ERROR, .false.)
         return
     end if
     if (associated(this%fcn_ad) .or. associated(this%fcn_ad_aware)) then
@@ -1416,7 +1417,7 @@ subroutine oc_eval_event_fcn(this, x, y, f, err, args)
 
     err = ode_callback_error()
     if (associated(this%event_function) .and. associated(this%event_function_aware)) then
-        err = ode_callback_error(DIFFEQ_INVALID_OPERATION_ERROR, .true.)
+        err = ode_callback_error(DIFFEQ_INVALID_OPERATION_ERROR, .false.)
         return
     end if
 
@@ -1425,7 +1426,7 @@ subroutine oc_eval_event_fcn(this, x, y, f, err, args)
     else if (associated(this%event_function_aware)) then
         call this%event_function_aware(x, y, f, err, args = args)
     else
-        err = ode_callback_error(DIFFEQ_NULL_POINTER_ERROR, .true.)
+        err = ode_callback_error(DIFFEQ_NULL_POINTER_ERROR, .false.)
         return
     end if
 end subroutine
@@ -1709,9 +1710,10 @@ subroutine oi_set_control_parameter(this, x)
 end subroutine
 
 ! ------------------------------------------------------------------------------
-function oi_next_step(this, e, eold, h, x) result(rst)
+function oi_next_step(this, e, eold, h, x, err) result(rst)
     !! Estimates the next step size based upon the current and previous error
-    !! estimates.
+    !! estimates. A step below the minimum returns an error through `err`,
+    !! or stops execution if `err` is omitted.
     class(ode_integrator), intent(inout) :: this
         !! The ode_integrator object.
     real(real64), intent(in) :: e
@@ -1723,6 +1725,8 @@ function oi_next_step(this, e, eold, h, x) result(rst)
         !! The current step size.
     real(real64), intent(in) :: x
         !! The current independent variable value.
+    type(ode_callback_error), intent(out), optional :: err
+        !! Step-size status; omitted status causes failures to stop execution.
     real(real64) :: rst
         !! The new step size estimate.
 
@@ -1735,6 +1739,7 @@ function oi_next_step(this, e, eold, h, x) result(rst)
     real(real64) :: alpha, beta, fs, maxstep, minstep, scale
     
     ! Initialization
+    if (present(err)) err = ode_callback_error()
     k = this%get_order()
     beta = this%get_step_size_control_parameter()
     alpha = 1.0d0 / k - 0.75d0 * beta
@@ -1772,7 +1777,7 @@ function oi_next_step(this, e, eold, h, x) result(rst)
     if (abs(rst) > maxstep) then
         rst = sign(maxstep, h)
     end if
-    if (abs(rst) < minstep) error stop DIFFEQ_STEP_SIZE_TOO_SMALL_ERROR
+    if (abs(rst) < minstep) call report_callback_error(ode_callback_error(DIFFEQ_STEP_SIZE_TOO_SMALL_ERROR), err)
 end function
 
 ! ------------------------------------------------------------------------------
