@@ -131,22 +131,34 @@ endif()
 # ------------------------------------------------------------------------------
 # C API Examples
 
+set(DIFFEQ_C_PLOT_HELPER_MOD_DIR ${CMAKE_CURRENT_BINARY_DIR}/c_plot_helper_mod_files)
+add_library(c_plot_helper STATIC c_plot_helper.f90)
+set_target_properties(
+    c_plot_helper PROPERTIES
+    Fortran_MODULE_DIRECTORY ${DIFFEQ_C_PLOT_HELPER_MOD_DIR}
+)
+target_include_directories(
+    c_plot_helper PUBLIC
+    ${DIFFEQ_C_PLOT_HELPER_MOD_DIR}
+)
+target_link_libraries(c_plot_helper PUBLIC diffeq ${fplot_LIBRARY})
+
 add_executable(c_comparison_example c_comparison_example.c)
 target_link_libraries(c_comparison_example diffeq)
 target_include_directories(c_comparison_example PUBLIC ${CMAKE_SOURCE_DIR}/src/C)
 
-add_executable(c_stabilized_pendulum_example c_stabilized_pendulum_example.c c_plot_helper.f90)
-target_link_libraries(c_stabilized_pendulum_example diffeq ${fplot_LIBRARY})
+add_executable(c_stabilized_pendulum_example c_stabilized_pendulum_example.c)
+target_link_libraries(c_stabilized_pendulum_example diffeq c_plot_helper ${fplot_LIBRARY})
 target_include_directories(c_stabilized_pendulum_example PUBLIC ${CMAKE_SOURCE_DIR}/src/C ${CMAKE_SOURCE_DIR}/examples)
 
-add_executable(c_vanderpol_example c_vanderpol_example.c c_plot_helper.f90)
-target_link_libraries(c_vanderpol_example diffeq ${fplot_LIBRARY})
+add_executable(c_vanderpol_example c_vanderpol_example.c)
+target_link_libraries(c_vanderpol_example diffeq c_plot_helper ${fplot_LIBRARY})
 target_include_directories(c_vanderpol_example PUBLIC ${CMAKE_SOURCE_DIR}/src/C ${CMAKE_SOURCE_DIR}/examples)
 
-add_executable(c_dense_output_example c_dense_output_example.c c_plot_helper.f90)
-target_link_libraries(c_dense_output_example diffeq ${fplot_LIBRARY})
+add_executable(c_dense_output_example c_dense_output_example.c)
+target_link_libraries(c_dense_output_example diffeq c_plot_helper ${fplot_LIBRARY})
 target_include_directories(c_dense_output_example PUBLIC ${CMAKE_SOURCE_DIR}/src/C ${CMAKE_SOURCE_DIR}/examples)
 
-add_executable(c_event_detection_example c_event_detection_example.c c_plot_helper.f90)
-target_link_libraries(c_event_detection_example diffeq ${fplot_LIBRARY})
+add_executable(c_event_detection_example c_event_detection_example.c)
+target_link_libraries(c_event_detection_example diffeq c_plot_helper ${fplot_LIBRARY})
 target_include_directories(c_event_detection_example PUBLIC ${CMAKE_SOURCE_DIR}/src/C ${CMAKE_SOURCE_DIR}/examples)
