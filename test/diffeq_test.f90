@@ -30,6 +30,9 @@ program test
     flag = 0
 
     ! Tests
+    rst = test_bdf_solve_status()
+        if (.not.rst) flag = max(flag, 67)
+
     rst = test_multistep_newton_schemes()
         if (.not.rst) flag = max(flag, 65)
 

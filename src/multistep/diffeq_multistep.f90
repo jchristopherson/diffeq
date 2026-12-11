@@ -90,6 +90,10 @@ module diffeq_multistep
             ! The number of consecutive successful steps taken at m_order.
         integer, private :: m_nHist = 0
             ! The number of solution points currently stored in the history.
+        logical, private :: m_return_solve_status = .false.
+            !! Select returned integration-limit status instead of error stop.
+        integer, private :: m_solve_status = 0
+            !! Integration status for the current checked solve.
         real(real64), private, allocatable, dimension(:) :: m_xHist
             ! Independent variable history, most recent value first.
         real(real64), private, allocatable, dimension(:,:) :: m_yHist
@@ -151,6 +155,8 @@ module diffeq_multistep
             !! Interpolates the solution history to the requested point.
         procedure, public :: solve => mi_ode_solver
             !! Solves the supplied system of ODE's.
+        procedure, public :: solve_with_status => mi_solve_with_status
+            !! Returns integration-limit failures instead of stopping.
         procedure, private :: initialize_history => mi_init_history
             !! Allocates storage for the solution history.
         procedure, private :: push_history => mi_push_history
@@ -1535,6 +1541,49 @@ contains
 end subroutine
 
 ! ------------------------------------------------------------------------------
+subroutine mi_solve_with_status(this, sys, x, iv, status, store_iv, args)
+    !! Run a multistep solve and return step-size and iteration-limit errors.
+    !! Other errors, including errors in callbacks, retain their usual behavior.
+    !! The solver retains any points accepted before an integration failure.
+    class(multistep_integrator), intent(inout) :: this
+        !! Integrator to use; must not be used by concurrent or nested solves.
+    class(ode_container), intent(inout) :: sys
+        !! Model callbacks and options.
+    real(real64), intent(in), dimension(:) :: x
+        !! Strictly monotone finite time range or requested output points.
+    real(real64), intent(in), dimension(:) :: iv
+        !! Nonempty finite initial state.
+    integer, intent(out) :: status
+        !! Zero on success, otherwise a DIFFEQ error code.
+    logical, intent(in), optional :: store_iv
+        !! Whether to append the initial value; defaults to true.
+    class(*), intent(in), optional, target :: args
+        !! Optional arguments forwarded to the model callbacks.
+    integer :: i
+    logical :: forward
+
+    status = DIFFEQ_INVALID_INPUT_ERROR
+    if (size(x) < 2 .or. size(iv) < 1) return
+    if (.not.all(ieee_is_finite(x)) .or. &
+        .not.all(ieee_is_finite(iv))) return
+    if (x(1) == x(size(x))) return
+    forward = x(size(x)) > x(1)
+    do i = 2, size(x)
+        if (forward .and. x(i) <= x(i-1)) return
+        if (.not.forward .and. x(i) >= x(i-1)) return
+    end do
+    if (.not.sys%get_is_ode_defined()) then
+        status = DIFFEQ_MISSING_ARGUMENT_ERROR
+        return
+    end if
+    this%m_solve_status = 0
+    this%m_return_solve_status = .true.
+    call this%solve(sys, x, iv, store_iv, args)
+    this%m_return_solve_status = .false.
+    status = this%m_solve_status
+end subroutine
+
+! ------------------------------------------------------------------------------
 subroutine mi_ode_solver(this, sys, x, iv, store_iv, args)
     !! Solves the supplied system of ODE's.
     !!
@@ -1665,7 +1714,12 @@ subroutine mi_ode_solver(this, sys, x, iv, store_iv, args)
             this%m_stepsAtOrder = 0
             h = 2.5d-1 * h
             if (nfail >= 3) this%m_order = 1
-            if (abs(h) < minstep) error stop DIFFEQ_STEP_SIZE_TOO_SMALL_ERROR
+            if (abs(h) < minstep) then
+                if (.not.this%m_return_solve_status) &
+                    error stop DIFFEQ_STEP_SIZE_TOO_SMALL_ERROR
+                this%m_solve_status = DIFFEQ_STEP_SIZE_TOO_SMALL_ERROR
+                return
+            end if
             call this%log_failed_step()
             cycle
         end if
@@ -1688,7 +1742,12 @@ subroutine mi_ode_solver(this, sys, x, iv, store_iv, args)
                 h = 2.5d-1 * h
             end if
             if (nfail >= 3) this%m_order = 1
-            if (abs(h) < minstep) error stop DIFFEQ_STEP_SIZE_TOO_SMALL_ERROR
+            if (abs(h) < minstep) then
+                if (.not.this%m_return_solve_status) &
+                    error stop DIFFEQ_STEP_SIZE_TOO_SMALL_ERROR
+                this%m_solve_status = DIFFEQ_STEP_SIZE_TOO_SMALL_ERROR
+                return
+            end if
             call this%log_failed_step()
             cycle
         end if
@@ -1756,7 +1815,12 @@ subroutine mi_ode_solver(this, sys, x, iv, store_iv, args)
         if (abs(h) > this%get_maximum_step_size()) then
             h = sign(this%get_maximum_step_size(), h)
         end if
-        if (abs(h) < minstep) error stop DIFFEQ_STEP_SIZE_TOO_SMALL_ERROR
+        if (abs(h) < minstep) then
+            if (.not.this%m_return_solve_status) &
+                error stop DIFFEQ_STEP_SIZE_TOO_SMALL_ERROR
+            this%m_solve_status = DIFFEQ_STEP_SIZE_TOO_SMALL_ERROR
+            return
+        end if
 
         ! Update for the next step
         xo = xn
@@ -1765,7 +1829,9 @@ subroutine mi_ode_solver(this, sys, x, iv, store_iv, args)
     end do
 
     ! If we're here, the solver has run out of allowable steps
-    error stop DIFFEQ_ITERATION_COUNT_EXCEEDED_ERROR
+    if (.not.this%m_return_solve_status) &
+        error stop DIFFEQ_ITERATION_COUNT_EXCEEDED_ERROR
+    this%m_solve_status = DIFFEQ_ITERATION_COUNT_EXCEEDED_ERROR
     end associate
 end subroutine
 

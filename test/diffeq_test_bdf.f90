@@ -17,6 +17,9 @@ module diffeq_test_bdf
     use iso_fortran_env
     use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
     use diffeq
+    use diffeq_errors, only : DIFFEQ_INVALID_INPUT_ERROR, &
+        DIFFEQ_MISSING_ARGUMENT_ERROR, DIFFEQ_STEP_SIZE_TOO_SMALL_ERROR, &
+        DIFFEQ_ITERATION_COUNT_EXCEEDED_ERROR
     use fortran_test_helper
     use diffeq_models
     use linalg, only : csr_matrix, create_csr_matrix, diag_to_csr
@@ -37,6 +40,56 @@ module diffeq_test_bdf
     end type
 
 contains
+function test_bdf_solve_status() result(rst)
+    !! Check returned multistep limit failures and reuse after failure.
+    logical :: rst
+    type(bdf) :: integrator
+    type(adams) :: adams_integrator
+    type(ode_container) :: model
+    real(real64), allocatable :: solution(:,:)
+    integer :: status
+
+    rst = .true.
+    call integrator%solve_with_status(model, [0.0d0, 1.0d0], [1.0d0], status)
+    rst = rst .and. status == DIFFEQ_MISSING_ARGUMENT_ERROR
+    model%fcn => newton_test_decay
+    model%jacobian => newton_test_decay_jacobian
+    call integrator%solve_with_status(model, [0.0d0, 0.5d0, 0.3d0], &
+        [1.0d0], status)
+    rst = rst .and. status == DIFFEQ_INVALID_INPUT_ERROR
+    call integrator%set_step_limit(1)
+    call integrator%set_maximum_step_size(1.0d-3)
+    call integrator%solve_with_status(model, [0.0d0, 1.0d0], [1.0d0], status)
+    rst = rst .and. status == DIFFEQ_ITERATION_COUNT_EXCEEDED_ERROR
+    call integrator%clear_buffer()
+    call integrator%set_step_limit(100)
+    call integrator%set_minimum_step_size(0.1d0)
+    call integrator%solve_with_status(model, [0.0d0, 1.0d0], [1.0d0], status)
+    rst = rst .and. status == DIFFEQ_STEP_SIZE_TOO_SMALL_ERROR
+    call integrator%clear_buffer()
+    call integrator%set_step_limit(100000)
+    call integrator%set_minimum_step_size(1.0d-15)
+    call integrator%set_maximum_step_size(1.0d0)
+    call integrator%solve_with_status(model, [0.0d0, 0.25d0, 1.0d0], &
+        [1.0d0], status)
+    solution = integrator%get_solution()
+    if (status /= 0 .or. size(solution,1) /= 3) then
+        rst = .false.
+    else
+        rst = rst .and. abs(solution(3,2)-exp(-2.0d0)) < 1.0d-3
+    end if
+    call integrator%clear_buffer()
+    call integrator%solve_with_status(model, [0.0d0, 0.1d0], [1.0d0], status)
+    solution = integrator%get_solution()
+    rst = rst .and. status == 0 .and. size(solution,1) > 2
+    call adams_integrator%set_step_limit(1)
+    call adams_integrator%set_maximum_step_size(1.0d-3)
+    call adams_integrator%solve_with_status(model, [0.0d0, 1.0d0], &
+        [1.0d0], status)
+    rst = rst .and. status == DIFFEQ_ITERATION_COUNT_EXCEEDED_ERROR
+    if (.not.rst) print *, "TEST FAILED: test_bdf_solve_status"
+end function
+
 function test_multistep_newton_schemes() result(rst)
     logical :: rst, converged
     type(newton_test_integrator) :: integrator
