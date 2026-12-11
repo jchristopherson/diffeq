@@ -267,6 +267,7 @@ contains
             solution = solver%get_solution()
             call check(err%error_flag == 301 .and. (err%recoverable_error .eqv. (failure /= 2)), &
                 solver_name // " event failure status")
+            call check(.not.solver%get_integration_successful(), solver_name // " event failure is unsuccessful")
             call check(aware_calls == failure .and. size(solution,1) == 1, &
                 solver_name // " stops before storing failed event step")
             call check(.not.solver%has_dense_output(), solver_name // " invalidates failed event step")
@@ -280,6 +281,13 @@ contains
         solution = solver%get_solution()
         call check(err%error_flag == 0 .and. abs(solution(size(solution,1),1) - aware_root) < 1.0d-10, &
             solver_name // " aware event success")
+        call check(solver%get_integration_successful(), solver_name // " event termination is successful")
+        force_bracket = .true.
+        fail_on_call = 3
+        aware_calls = 0
+        call solver%solve(sys, [0.0d0, 1.0d0], [0.0d0], err=err, args=42)
+        call check(err%error_flag == 301 .and. .not.solver%get_integration_successful(), &
+            solver_name // " event failure clears prior success")
     end subroutine
 
     subroutine check_integrator_event_detection(solver, solver_name)
@@ -298,6 +306,7 @@ contains
         call solver%set_dense_output_enabled(.false.)
         integration_event_root = 1.5d-6
         call solver%solve(model, [0.0d0, 1.0d0], [0.0d0])
+        call check(solver%get_integration_successful(), solver_name // " legacy event termination is successful")
         solution = solver%get_solution()
         call check(size(solution, 1) >= 2, &
             solver_name // " two-point event output size")

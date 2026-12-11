@@ -1,21 +1,50 @@
+module controlled_multistep_tests
+    use diffeq
+    implicit none
+    type, extends(adams) :: controlled_adams
+        integer :: test_case = 0, correct_calls = 0
+    contains
+        procedure :: correct => controlled_correct
+    end type
+contains
+    subroutine controlled_correct(this, sys, h, x, ypred, ynew, converged, args, err)
+        class(controlled_adams), intent(inout) :: this
+        class(ode_container), intent(inout) :: sys
+        real(real64), intent(in) :: h, x, ypred(:)
+        real(real64), intent(out) :: ynew(:)
+        logical, intent(out) :: converged
+        class(*), intent(in), optional, target :: args
+        type(ode_callback_error), intent(out) :: err
+
+        this%correct_calls = this%correct_calls + 1
+        err = ode_callback_error()
+        converged = this%test_case /= 1
+        ynew = ypred
+        if (this%test_case == 2) ynew = ypred + 1.0d0
+    end subroutine
+end module
+
 program diffeq_callback_status_tests
     !! Status propagation through callback wrappers, integration, and GGL.
     use diffeq
     use diffeq_errors, only : DIFFEQ_ARRAY_SIZE_ERROR, DIFFEQ_MATRIX_SIZE_ERROR, &
-        DIFFEQ_INVALID_OPERATION_ERROR
+        DIFFEQ_INVALID_OPERATION_ERROR, DIFFEQ_STEP_SIZE_TOO_SMALL_ERROR, DIFFEQ_ITERATION_COUNT_EXCEEDED_ERROR
+    use controlled_multistep_tests, only : controlled_adams
     use linalg, only : csr_matrix, diag_to_csr
     use autodiff, only : dual
     implicit none
     class(ode_integrator), allocatable :: solver
     type(ode_container) :: model
     type(ggl_container) :: ggl
+    type(controlled_adams) :: controlled
+    type(ode_container) :: controlled_model
     type(ode_callback_error) :: status
     type(ode_results) :: results
     type(csr_matrix) :: sparse
     real(real64) :: matrix(1,1), augmented_mass(4,4), augmented_jac(4,4), state(4), saved(4), rhs(4)
-    real(real64) :: time_derivative(1)
+    real(real64) :: time_derivative(1), next_step, previous_error
     real(real64), allocatable :: solution(:,:)
-    integer :: method, mode, threads, rhs_calls = 0
+    integer :: method, mode, failure, threads, rhs_calls = 0
     logical :: valid
     character(16) :: command
 
@@ -31,11 +60,70 @@ program diffeq_callback_status_tests
 
     do method = 1, 9
         call make_solver(method, solver)
+        mode = 0
+        if (method <= 7) then
+            call solver%set_minimum_step_size(1.0d0)
+            previous_error = 1.0d0
+            next_step = solver%estimate_next_step_size(2.0d0, previous_error, 0.1d0, 0.0d0, err=status)
+            call require(status%error_flag == DIFFEQ_STEP_SIZE_TOO_SMALL_ERROR .and. .not.status%recoverable_error, &
+                "direct step estimate reports minimum step")
+            call solver%set_minimum_step_size(1.0d-14)
+            next_step = solver%estimate_next_step_size(0.0d0, previous_error, 0.1d0, 0.0d0, err=status)
+            call require(status%error_flag == 0 .and. next_step > 0.0d0, "direct step estimate resets status")
+        end if
+        call solver%set_step_limit(0)
+        call solver%solve(model, [0.0d0, 0.1d0], [1.0d0], err=status, args=mode)
+        call require(status%error_flag == DIFFEQ_ITERATION_COUNT_EXCEEDED_ERROR .and. &
+            .not.status%recoverable_error .and. .not.solver%get_integration_successful(), "step limit status")
+        call solver%clear_buffer()
+        call solver%set_step_limit(1)
+        call solver%solve(model, [0.0d0, 0.1d0], [1.0d0], err=status, args=mode)
+        call require(status%error_flag == DIFFEQ_ITERATION_COUNT_EXCEEDED_ERROR .and. &
+            .not.status%recoverable_error .and. .not.solver%get_integration_successful(), &
+            "step limit after attempted step")
+        call solver%set_step_limit(1000000)
+        call solver%set_minimum_step_size(1.0d0)
+        call solver%clear_buffer()
+        call solver%solve(model, [0.0d0, 0.1d0], [1.0d0], err=status, args=mode)
+        call require(status%error_flag == DIFFEQ_STEP_SIZE_TOO_SMALL_ERROR .and. &
+            .not.status%recoverable_error .and. .not.solver%get_integration_successful(), "minimum step status")
+        call solver%set_minimum_step_size(1.0d-14)
+        call solver%clear_buffer()
+        call solver%solve(model, [0.0d0, 0.1d0], [1.0d0], err=status, args=mode)
+        call require(status%error_flag == 0 .and. solver%get_integration_successful(), &
+            "solver can be reused after step-size failure")
+        deallocate(solver)
+    end do
+
+    controlled_model%fcn => zero_rhs
+    call controlled%set_minimum_step_size(0.1d0)
+    call controlled%set_maximum_step_size(0.05d0)
+    do mode = 1, 3
+        controlled%test_case = mode
+        controlled%correct_calls = 0
+        call controlled%clear_buffer()
+        call controlled%solve(controlled_model, [0.0d0, 1.0d0], [0.0d0], err=status)
+        call require(status%error_flag == DIFFEQ_STEP_SIZE_TOO_SMALL_ERROR .and. &
+            .not.status%recoverable_error .and. .not.controlled%get_integration_successful(), &
+            "multistep minimum step branch status")
+        call require(controlled%correct_calls == 1, "multistep minimum step stops immediately")
+        solution = controlled%get_solution()
+        if (mode == 3) then
+            call require(size(solution,1) == 2, "accepted point retained on minimum step failure")
+        else
+            call require(size(solution,1) == 1, "rejected step not retained on minimum step failure")
+        end if
+    end do
+
+    do method = 1, 9
+        call make_solver(method, solver)
+        call require(.not.solver%get_integration_successful(), "new solver has no successful integration")
         do mode = 1, 2
             call solver%clear_buffer()
             rhs_calls = 0
             call solver%solve(model, [0.0d0, 0.1d0], [1.0d0], err=status, args=mode)
             call check_status(status, 101, "RHS failure through solver")
+            call require(.not.solver%get_integration_successful(), "RHS failure marks integration unsuccessful")
             solution = solver%get_solution()
             results = solver%get_ode_results()
             call require(results%statistics%function_evaluations == rhs_calls, "failed RHS evaluation count")
@@ -63,8 +151,28 @@ program diffeq_callback_status_tests
         call solver%clear_buffer()
         call solver%solve(model, [0.0d0, 0.1d0], [1.0d0], err=status, args=mode)
         call require(status%error_flag == 0, "solver status reset")
+        call require(solver%get_integration_successful(), "completed integration is successful")
         solution = solver%get_solution()
         call require(size(solution,1) > 0, "solution after callback failure")
+
+        do failure = 1, 3
+            mode = failure
+            if (failure == 3) mode = 9
+            call solver%solve(model, [0.0d0, 0.1d0], [1.0d0], err=status, args=mode)
+            if (mode == 9) then
+                call require(status%error_flag == 109 .and. .not.status%recoverable_error, &
+                    "unrecoverable RHS failure after success")
+            else
+                call check_status(status, 101, "RHS failure after success")
+            end if
+            call require(.not.solver%get_integration_successful(), "new failure clears prior success")
+            mode = 0
+            call solver%solve(model, [0.0d0, 0.1d0], [1.0d0], err=status, args=mode)
+            call require(status%error_flag == 0 .and. solver%get_integration_successful(), &
+                "new success replaces prior failure")
+        end do
+        call solver%clear_buffer()
+        call require(.not.solver%get_integration_successful(), "clearing buffer resets integration success")
         deallocate(solver)
     end do
 
@@ -74,11 +182,13 @@ program diffeq_callback_status_tests
         mode = 3
         call solver%solve(model, [0.0d0, 0.1d0], [1.0d0], err=status, args=mode)
         call check_status(status, 103, "dense mass failure through solver")
+        call require(.not.solver%get_integration_successful(), "dense mass failure marks integration unsuccessful")
         call model%set_is_mass_matrix_dependent(.true.)
         mode = 7
         call solver%clear_buffer()
         call solver%solve(model, [0.0d0, 0.1d0], [1.0d0], err=status, args=mode)
         call check_status(status, 107, "variable mass failure through solver")
+        call require(.not.solver%get_integration_successful(), "variable mass failure marks integration unsuccessful")
         call model%set_is_mass_matrix_dependent(.false.)
         nullify(model%mass_matrix_aware)
         if (method /= 9) then
@@ -86,6 +196,7 @@ program diffeq_callback_status_tests
             call solver%clear_buffer()
             call solver%solve(model, [0.0d0, 0.1d0], [1.0d0], err=status, args=mode)
             call check_status(status, 104, "dense Jacobian failure through solver")
+            call require(.not.solver%get_integration_successful(), "Jacobian failure marks integration unsuccessful")
         end if
         deallocate(solver)
     end do
@@ -96,6 +207,7 @@ program diffeq_callback_status_tests
     rhs_calls = 0
     call solver%solve(model, [0.0d0, 0.1d0], [1.0d0], err=status, args=mode)
     call check_status(status, 108, "RK853 dense-output callback failure")
+    call require(.not.solver%get_integration_successful(), "dense-output failure marks integration unsuccessful")
     call require(rhs_calls == 14, "RK853 stops during dense-output setup")
     results = solver%get_ode_results()
     call require(results%statistics%function_evaluations == rhs_calls, "failed dense-output evaluation count")
@@ -108,11 +220,13 @@ program diffeq_callback_status_tests
     mode = 5
     call solver%solve(model, [0.0d0, 0.1d0], [1.0d0], err=status, args=mode)
     call check_status(status, 105, "sparse Jacobian failure through solver")
+    call require(.not.solver%get_integration_successful(), "sparse Jacobian failure marks integration unsuccessful")
     model%sparse_mass_matrix_aware => aware_sparse_mass
     mode = 6
     call solver%clear_buffer()
     call solver%solve(model, [0.0d0, 0.1d0], [1.0d0], err=status, args=mode)
     call check_status(status, 106, "sparse mass failure through solver")
+    call require(.not.solver%get_integration_successful(), "sparse mass failure marks integration unsuccessful")
     call model%compute_sparse_mass_matrix(0.0d0, [1.0d0], sparse, args=mode, err=status)
     call check_status(status, 106, "direct sparse mass failure")
     deallocate(solver)
@@ -179,6 +293,13 @@ program diffeq_callback_status_tests
     print *, "Callback status tests passed."
 
 contains
+    subroutine zero_rhs(x, y, f, args)
+        real(real64), intent(in) :: x, y(:)
+        real(real64), intent(out) :: f(:)
+        class(*), intent(in), optional :: args
+        f = 0.0d0
+    end subroutine
+
     subroutine require(condition, label)
         logical, intent(in) :: condition
         character(*), intent(in) :: label
