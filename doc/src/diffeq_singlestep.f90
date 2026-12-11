@@ -76,10 +76,11 @@ module diffeq_singlestep
     end type
 
     interface
-        subroutine attempt_single_step(this, sys, h, x, y, f, yn, fn, yerr, k, args)
+        subroutine attempt_single_step(this, sys, h, x, y, f, yn, fn, yerr, k, args, err)
             use iso_fortran_env
             import single_step_integrator
             import ode_container
+            import ode_callback_error
             !! Attempts an integration step for a single-step integrator.
             class(single_step_integrator), intent(inout) :: this
                 !! The single_step_integrator object.
@@ -109,6 +110,8 @@ module diffeq_singlestep
             class(*), intent(in), optional :: args
                 !! An optional argument that can be used to pass information
                 !! in and out of the differential equation subroutine.
+            type(ode_callback_error), intent(out) :: err
+                !! Callback status; numerical outputs are undefined on failure.
         end subroutine
 
         pure function get_single_step_logical_parameter(this) result(rst)
@@ -121,12 +124,13 @@ module diffeq_singlestep
         end function
 
         subroutine single_step_post_step_routine(this, sys, dense, x, xn, y, &
-            yn, f, fn, k, args)
+            yn, f, fn, k, args, err)
             !! Provides a routine for performing any actions, such as setting
             !! up interpolation, after successful completion of a step.
             use iso_fortran_env
             import single_step_integrator
             import ode_container
+            import ode_callback_error
             class(single_step_integrator), intent(inout) :: this
                 !! The single_step_integrator object.
             class(ode_container), intent(inout) :: sys
@@ -151,6 +155,8 @@ module diffeq_singlestep
             class(*), intent(in), optional :: args
                 !! An optional argument that can be used to pass information
                 !! in and out of the differential equation subroutine.
+            type(ode_callback_error), intent(out) :: err
+                !! Callback status.
         end subroutine
 
         subroutine single_step_interpolate(this, x, xn, yn, fn, xn1, yn1, &
@@ -182,12 +188,13 @@ module diffeq_singlestep
         end subroutine
 
         subroutine single_step_pre_step_routine(this, prevs, sys, h, x, y, f, &
-            args)
+            args, err)
             !! Provides a routine for performing any actions, such as setting
             !! up Jacobian calculations.
             use iso_fortran_env
             import single_step_integrator
             import ode_container
+            import ode_callback_error
             class(single_step_integrator), intent(inout) :: this
                 !! The single_step_integrator object.
             logical, intent(in) :: prevs
@@ -208,6 +215,8 @@ module diffeq_singlestep
             class(*), intent(in), optional :: args
                 !! An optional argument that can be used to pass information
                 !! in and out of the differential equation subroutine.
+            type(ode_callback_error), intent(out) :: err
+                !! Callback status.
         end subroutine
 
         pure function single_step_integer_inquiry(this) result(rst)
@@ -254,7 +263,7 @@ end subroutine
 ! ******************************************************************************
 ! SINGLE-STEP INTEGRATOR
 ! ------------------------------------------------------------------------------
-subroutine ssi_ode_solver(this, sys, x, iv, store_iv, args)
+subroutine ssi_ode_solver(this, sys, x, iv, store_iv, err, args)
     !! Solves the supplied system of ODE's.
     class(single_step_integrator), intent(inout) :: this
         !! The single_step_integrator object.
@@ -272,6 +281,8 @@ subroutine ssi_ode_solver(this, sys, x, iv, store_iv, args)
         !! however, set to false to avoid storing the initial values.
         !! This can be useful in cases of event detection where a 
         !! restart of the integrator is desired.
+    type(ode_callback_error), intent(out), optional :: err
+        !! Callback status; failure stops execution if this argument is absent.
     class(*), intent(in), optional, target :: args
         !! An optional argument that can be used to pass information
         !! in and out of the differential equation subroutine.
@@ -280,9 +291,12 @@ subroutine ssi_ode_solver(this, sys, x, iv, store_iv, args)
     logical :: dense, need_dense, success, forward, find_events, event_found
     integer :: i, j, n, neqn, nsteps, nstages, nevents
     real(real64) :: h, xo, xn, xmax, ei, eold, xe
+    type(ode_callback_error) :: status
     
     ! Initialization
     n = size(x)
+    status = ode_callback_error()
+    if (present(err)) err = status
     success = .true.
     call this%invalidate_dense_output()
     nevents = sys%get_event_equation_count()
@@ -324,7 +338,8 @@ subroutine ssi_ode_solver(this, sys, x, iv, store_iv, args)
     ! Outputs:
     ! - f: Value of the derivatives at xo
     ! - h: Initial step size estimate
-    call this%estimate_inital_step_size(sys, xo, xmax, iv, f, h, args)
+    call this%estimate_inital_step_size(sys, xo, xmax, iv, f, h, args = args, err = status)
+    if (status%error_flag /= 0) goto 900
     
     ! Store the initial conditions
     if (present(store_iv)) then
@@ -338,10 +353,12 @@ subroutine ssi_ode_solver(this, sys, x, iv, store_iv, args)
     do i = 1, nsteps
         call this%invalidate_dense_output()
         ! Perform any pre-step actions
-        call this%pre_step_action(success, sys, h, xo, y, f, args = args)
+        call this%pre_step_action(success, sys, h, xo, y, f, args = args, err = status)
+        if (status%error_flag /= 0) goto 900
         
         ! Attempt a step
-        call this%attempt_step(sys, h, xo, y, f, yn, fn, yerr, k, args)
+        call this%attempt_step(sys, h, xo, y, f, yn, fn, yerr, k, args = args, err = status)
+        if (status%error_flag /= 0) goto 900
         xn = xo + h
 
         ! Compute a normalized error value.  A value < 1 indicates success
@@ -361,7 +378,8 @@ subroutine ssi_ode_solver(this, sys, x, iv, store_iv, args)
         ! action such as setting up interpolation routines, etc.
         need_dense = dense .or. this%get_dense_output_enabled() .or. &
             ((xmax - x(1)) * (xn - xmax) > 0.0d0)
-        call this%post_step_action(sys, need_dense, xo, xn, y, yn, f, fn, k, args)
+        call this%post_step_action(sys, need_dense, xo, xn, y, yn, f, fn, k, args = args, err = status)
+        if (status%error_flag /= 0) goto 900
         if (need_dense) call this%cache_dense_output(xo, xn, y, yn, f, fn)
         call this%log_successful_step()
         if (associated(sys%status_update)) then
@@ -371,8 +389,12 @@ subroutine ssi_ode_solver(this, sys, x, iv, store_iv, args)
 
         ! Detect events
         if (find_events) then
-            event_found = this%event_solver%find_event(sys%event_function, &
-                this, nevents, xo, y, xn, yn, xe, ye, args = args)
+            event_found = this%event_solver%find_event(sys, &
+                this, nevents, xo, y, xn, yn, xe, ye, args = args, err = status)
+            if (status%error_flag /= 0) then
+                call this%invalidate_dense_output()
+                goto 900
+            end if
             if (event_found) then
                 if (dense) then
                     interp_event : do while (j <= n .and. &
@@ -440,8 +462,9 @@ subroutine ssi_ode_solver(this, sys, x, iv, store_iv, args)
             f = fn
         else
             ! Update the derivative estimates
-            call sys%compute_rhs(xn, yn, f, args) ! write to f, not fn
+            call sys%compute_rhs(xn, yn, f, err = status, args = args) ! write to f, not fn
             call this%log_function_evaluation()
+            if (status%error_flag /= 0) goto 900
         end if
     end do
 
@@ -452,6 +475,12 @@ subroutine ssi_ode_solver(this, sys, x, iv, store_iv, args)
 100 continue
     end associate
     return
+900 continue
+    if (present(err)) then
+        err = status
+    else
+        error stop status%error_flag
+    end if
 end subroutine
 
 ! ------------------------------------------------------------------------------

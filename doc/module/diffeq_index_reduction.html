@@ -91,7 +91,7 @@
 
             <li class="list-inline-item" id="statements"><i class="fa fa-list-ol"></i>
               <a data-bs-toggle="tooltip" data-bs-placement="bottom" data-bs-html="true"
-                 title=" 5.5% of total for modules and submodules.">368 statements</a>
+                 title=" 7.8% of total for modules and submodules.">573 statements</a>
             </li>
 
             <li class="list-inline-item" id="source-file">
@@ -152,7 +152,9 @@
       <div id="absints-0" class="collapse">
         <div class="list-group list-group-flush">
             <a class="list-group-item" href="../module/diffeq_index_reduction.html#interface-dae_algebraic_constraints">dae_algebraic_constraints</a>
+            <a class="list-group-item" href="../module/diffeq_index_reduction.html#interface-dae_algebraic_constraints_aware">dae_algebraic_constraints_aware</a>
             <a class="list-group-item" href="../module/diffeq_index_reduction.html#interface-dae_constraint_curvature">dae_constraint_curvature</a>
+            <a class="list-group-item" href="../module/diffeq_index_reduction.html#interface-dae_constraint_curvature_aware">dae_constraint_curvature_aware</a>
         </div>
       </div>
     </div>
@@ -215,15 +217,15 @@ not depend on the independent variable.</p>
         <ul class="list-group list-group-flush">
             <li class="list-group-item">
               <ul class="list-inline">
+                  <li class="list-inline-item"><a href='diffeq_sparse_workspace.html'>diffeq_sparse_workspace</a></li>
                   <li class="list-inline-item">linalg</li>
-                  <li class="list-inline-item"><a href='http://fortranwiki.org/fortran/show/iso_fortran_env'>iso_fortran_env</a></li>
                   <li class="list-inline-item"><a href='http://fortranwiki.org/fortran/show/ieee_arithmetic'>ieee_arithmetic</a></li>
                   <li class="list-inline-item">linalg_errors</li>
-                  <li class="list-inline-item"><a href='diffeq_base.html'>diffeq_base</a></li>
-                  <li class="list-inline-item"><a href='https://www.openmp.org/spec-html/5.1/openmpch3.html#x156-1890003'>omp_lib</a></li>
-                  <li class="list-inline-item"><a href='diffeq_errors.html'>diffeq_errors</a></li>
-                  <li class="list-inline-item"><a href='diffeq_sparse_workspace.html'>diffeq_sparse_workspace</a></li>
                   <li class="list-inline-item">lapack</li>
+                  <li class="list-inline-item"><a href='diffeq_base.html'>diffeq_base</a></li>
+                  <li class="list-inline-item"><a href='diffeq_errors.html'>diffeq_errors</a></li>
+                  <li class="list-inline-item"><a href='http://fortranwiki.org/fortran/show/iso_fortran_env'>iso_fortran_env</a></li>
+                  <li class="list-inline-item"><a href='https://www.openmp.org/spec-html/5.1/openmpch3.html#x156-1890003'>omp_lib</a></li>
               </ul>
             </li>
         </ul>
@@ -282,7 +284,7 @@ retained. Invalid counts or gains cause DIFFEQ_INVALID_INPUT_ERROR.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-constraint_count~2"></span>
+              <span class="anchor" id="variable-constraint_count"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -297,7 +299,7 @@ retained. Invalid counts or gains cause DIFFEQ_INVALID_INPUT_ERROR.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-alpha~3"></span>
+              <span class="anchor" id="variable-alpha"></span>
               real(kind=real64),
             </td>
 <td>intent(in),</td>
@@ -314,7 +316,7 @@ damping term without disabling the differentiated constraint.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-beta~4"></span>
+              <span class="anchor" id="variable-beta"></span>
               real(kind=real64),
             </td>
 <td>intent(in),</td>
@@ -388,7 +390,7 @@ subsequent consistency tolerance must respect that scaling.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-x~123"></span>
+              <span class="anchor" id="variable-x~15"></span>
               real(kind=real64),
             </td>
 <td>intent(in)</td>
@@ -405,7 +407,7 @@ ignore this argument.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-y~62"></span>
+              <span class="anchor" id="variable-y~14"></span>
               real(kind=real64),
             </td>
 <td>intent(in),</td>
@@ -423,7 +425,7 @@ modified by the callback.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-g~3"></span>
+              <span class="anchor" id="variable-g"></span>
               real(kind=real64),
             </td>
 <td>intent(out),</td>
@@ -442,7 +444,7 @@ corresponds to a zero vector.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-args~51"></span>
+              <span class="anchor" id="variable-args~11"></span>
               class(*),
             </td>
 <td>intent(in),</td>
@@ -458,6 +460,113 @@ The callback may update this object, but repeated calls
 with the same inputs should give the same residuals unless
 the user intentionally changes model parameters. This
 argument is not reserved for index-reduction workspace.</p>
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+
+      </li>
+    </ul>
+  </div>
+
+              <div class="card">
+    <div class="card-header codesum"><span class="anchor" id="interface-dae_algebraic_constraints_aware"></span><h3>abstract interface
+        
+    </h3></div>
+    <ul class="list-group">
+      <li class="list-group-item">
+            <h3>
+    public  subroutine dae_algebraic_constraints_aware(x, y, g, err, args)  
+
+    </h3>
+  <p>Status-aware constraint residual callback. Nonzero residuals
+are valid values and do not by themselves indicate failure.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-x~16"></span>
+              real(kind=real64),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>x</strong></td>
+            <td>
+                <p>Independent variable.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-y~15"></span>
+              real(kind=real64),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>y</strong>(:)</td>
+            <td>
+                <p>State in the model's declared ordering.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-g~2"></span>
+              real(kind=real64),
+            </td>
+<td>intent(out)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>g</strong>(:)</td>
+            <td>
+                <p>Constraint residuals, undefined on callback failure.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-err~12"></span>
+              type(<a href='..\type\ode_callback_error.html'>ode_callback_error</a>),
+            </td>
+<td>intent(out)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>err</strong></td>
+            <td>
+                <p>Callback status.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-args~12"></span>
+              class(*),
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>args</strong></td>
+            <td>
+                <p>Optional user-owned callback data.</p>
             </td>
         </tr>
     </tbody>
@@ -498,7 +607,7 @@ arbitrary directions used during nonlinear/Jacobian evaluation.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-x~124"></span>
+              <span class="anchor" id="variable-x~17"></span>
               real(kind=real64),
             </td>
 <td>intent(in)</td>
@@ -514,7 +623,7 @@ autonomous constraints must not depend on it.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-q~3"></span>
+              <span class="anchor" id="variable-q"></span>
               real(kind=real64),
             </td>
 <td>intent(in),</td>
@@ -529,7 +638,7 @@ autonomous constraints must not depend on it.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-direction~2"></span>
+              <span class="anchor" id="variable-direction"></span>
               real(kind=real64),
             </td>
 <td>intent(in),</td>
@@ -545,7 +654,7 @@ including the kinematic multiplier correction.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-v~2"></span>
+              <span class="anchor" id="variable-v"></span>
               real(kind=real64),
             </td>
 <td>intent(in),</td>
@@ -560,7 +669,7 @@ including the kinematic multiplier correction.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-curvature~3"></span>
+              <span class="anchor" id="variable-curvature"></span>
               real(kind=real64),
             </td>
 <td>intent(out),</td>
@@ -575,7 +684,7 @@ including the kinematic multiplier correction.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-args~52"></span>
+              <span class="anchor" id="variable-args~13"></span>
               class(*),
             </td>
 <td>intent(in),</td>
@@ -586,6 +695,142 @@ including the kinematic multiplier correction.</p>
             <td><strong>args</strong></td>
             <td>
                 <p>Optional user-owned parameters, forwarded unchanged.</p>
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+
+      </li>
+    </ul>
+  </div>
+
+              <div class="card">
+    <div class="card-header codesum"><span class="anchor" id="interface-dae_constraint_curvature_aware"></span><h3>abstract interface
+        
+    </h3></div>
+    <ul class="list-group">
+      <li class="list-group-item">
+            <h3>
+    public  subroutine dae_constraint_curvature_aware(x, q, direction, v, curvature, err, args)  
+
+    </h3>
+  <p>Status-aware constraint curvature callback.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-x~18"></span>
+              real(kind=real64),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>x</strong></td>
+            <td>
+                <p>Independent variable.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-q~2"></span>
+              real(kind=real64),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>q</strong>(:)</td>
+            <td>
+                <p>Coordinates, coordinate derivative, and physical velocity.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-direction~2"></span>
+              real(kind=real64),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>direction</strong>(:)</td>
+            <td>
+                <p>Coordinates, coordinate derivative, and physical velocity.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-v~2"></span>
+              real(kind=real64),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>v</strong>(:)</td>
+            <td>
+                <p>Coordinates, coordinate derivative, and physical velocity.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-curvature~2"></span>
+              real(kind=real64),
+            </td>
+<td>intent(out)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>curvature</strong>(:)</td>
+            <td>
+                <p>Curvature terms, undefined on callback failure.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-err~13"></span>
+              type(<a href='..\type\ode_callback_error.html'>ode_callback_error</a>),
+            </td>
+<td>intent(out)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>err</strong></td>
+            <td>
+                <p>Callback status.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-args~14"></span>
+              class(*),
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>args</strong></td>
+            <td>
+                <p>Optional user-owned callback data.</p>
             </td>
         </tr>
     </tbody>
@@ -643,6 +888,23 @@ including the kinematic multiplier correction.</p>
         </tr>
         <tr>
             <td>
+              <span class="anchor" id="variable-constraint_curvature_aware"></span>
+              procedure(<a href='..\interface\dae_constraint_curvature_aware.html'>dae_constraint_curvature_aware</a>),
+            </td>
+              <td>public,</td>
+            <td>
+              pointer, nopass
+            </td>
+            <td>::</td>
+            <td><strong>constraint_curvature_aware</strong></td>
+<td>=&gt; </td>
+                <td>null()</td>
+            <td>
+<p>Status-aware alternative to <code>constraint_curvature</code>.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
               <span class="anchor" id="variable-constraint_jacobian"></span>
               procedure(<a href='..\interface\ode_jacobian.html'>ode_jacobian</a>),
             </td>
@@ -661,7 +923,24 @@ including the kinematic multiplier correction.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-constraints~2"></span>
+              <span class="anchor" id="variable-constraint_jacobian_aware"></span>
+              procedure(<a href='..\interface\ode_jacobian_aware.html'>ode_jacobian_aware</a>),
+            </td>
+              <td>public,</td>
+            <td>
+              pointer, nopass
+            </td>
+            <td>::</td>
+            <td><strong>constraint_jacobian_aware</strong></td>
+<td>=&gt; </td>
+                <td>null()</td>
+            <td>
+<p>Status-aware alternative to <code>constraint_jacobian</code>.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-constraints"></span>
               procedure(<a href='..\interface\dae_algebraic_constraints.html'>dae_algebraic_constraints</a>),
             </td>
               <td>public,</td>
@@ -679,6 +958,23 @@ autonomous position residuals g(q), including off-manifold values.</p>
         </tr>
         <tr>
             <td>
+              <span class="anchor" id="variable-constraints_aware"></span>
+              procedure(<a href='..\interface\dae_algebraic_constraints_aware.html'>dae_algebraic_constraints_aware</a>),
+            </td>
+              <td>public,</td>
+            <td>
+              pointer, nopass
+            </td>
+            <td>::</td>
+            <td><strong>constraints_aware</strong></td>
+<td>=&gt; </td>
+                <td>null()</td>
+            <td>
+<p>Status-aware alternative to <code>constraints</code>.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
               <span class="anchor" id="variable-event_function"></span>
               procedure(<a href='..\interface\ode_event_function.html'>ode_event_function</a>),
             </td>
@@ -692,6 +988,23 @@ autonomous position residuals g(q), including off-manifold values.</p>
                 <td>null()</td>
             <td>
 <p>A pointer to the event function.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-event_function_aware"></span>
+              procedure(<a href='..\interface\ode_event_function_aware.html'>ode_event_function_aware</a>),
+            </td>
+              <td>public,</td>
+            <td>
+              pointer, nopass
+            </td>
+            <td>::</td>
+            <td><strong>event_function_aware</strong></td>
+<td>=&gt; </td>
+                <td>null()</td>
+            <td>
+<p>A status-aware alternative to <code>event_function</code>.</p>
             </td>
         </tr>
         <tr>
@@ -740,6 +1053,42 @@ differentiation in its absence.</p>
         </tr>
         <tr>
             <td>
+              <span class="anchor" id="variable-fcn_ad_aware"></span>
+              procedure(<a href='..\interface\ode_ad_aware.html'>ode_ad_aware</a>),
+            </td>
+              <td>public,</td>
+            <td>
+              pointer, nopass
+            </td>
+            <td>::</td>
+            <td><strong>fcn_ad_aware</strong></td>
+<td>=&gt; </td>
+                <td>null()</td>
+            <td>
+<p>A pointer to a status-aware version of <code>fcn_ad</code> that may be
+used in lieu of <code>fcn_ad</code>.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-fcn_aware"></span>
+              procedure(<a href='..\interface\ode_aware.html'>ode_aware</a>),
+            </td>
+              <td>public,</td>
+            <td>
+              pointer, nopass
+            </td>
+            <td>::</td>
+            <td><strong>fcn_aware</strong></td>
+<td>=&gt; </td>
+                <td>null()</td>
+            <td>
+<p>A pointer to a status-aware version of <code>fcn</code> that may be used
+in lieu of <code>fcn</code>.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
               <span class="anchor" id="variable-jacobian~2"></span>
               procedure(<a href='..\interface\ode_jacobian.html'>ode_jacobian</a>),
             </td>
@@ -755,6 +1104,23 @@ differentiation in its absence.</p>
 <p>A pointer to the routine containing the analytical Jacobian.
 Takes precedence over AD and finite differences. If null, the
 selected RHS representation determines the differentiation method.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-jacobian_aware"></span>
+              procedure(<a href='..\interface\ode_jacobian_aware.html'>ode_jacobian_aware</a>),
+            </td>
+              <td>public,</td>
+            <td>
+              pointer, nopass
+            </td>
+            <td>::</td>
+            <td><strong>jacobian_aware</strong></td>
+<td>=&gt; </td>
+                <td>null()</td>
+            <td>
+<p>Status-aware alternative to <code>jacobian</code>.</p>
             </td>
         </tr>
         <tr>
@@ -778,6 +1144,23 @@ will be assumed.</p>
         </tr>
         <tr>
             <td>
+              <span class="anchor" id="variable-mass_matrix_aware"></span>
+              procedure(<a href='..\interface\ode_mass_matrix_aware.html'>ode_mass_matrix_aware</a>),
+            </td>
+              <td>public,</td>
+            <td>
+              pointer, nopass
+            </td>
+            <td>::</td>
+            <td><strong>mass_matrix_aware</strong></td>
+<td>=&gt; </td>
+                <td>null()</td>
+            <td>
+<p>Status-aware alternative to <code>mass_matrix</code>.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
               <span class="anchor" id="variable-sparse_jacobian"></span>
               procedure(<a href='..\interface\ode_sparse_jacobian.html'>ode_sparse_jacobian</a>),
             </td>
@@ -795,6 +1178,23 @@ will be assumed.</p>
         </tr>
         <tr>
             <td>
+              <span class="anchor" id="variable-sparse_jacobian_aware"></span>
+              procedure(<a href='..\interface\ode_sparse_jacobian_aware.html'>ode_sparse_jacobian_aware</a>),
+            </td>
+              <td>public,</td>
+            <td>
+              pointer, nopass
+            </td>
+            <td>::</td>
+            <td><strong>sparse_jacobian_aware</strong></td>
+<td>=&gt; </td>
+                <td>null()</td>
+            <td>
+<p>Status-aware alternative to <code>sparse_jacobian</code>.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
               <span class="anchor" id="variable-sparse_mass_matrix"></span>
               procedure(<a href='..\interface\ode_sparse_mass_matrix.html'>ode_sparse_mass_matrix</a>),
             </td>
@@ -808,6 +1208,23 @@ will be assumed.</p>
                 <td>null()</td>
             <td>
 
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-sparse_mass_matrix_aware"></span>
+              procedure(<a href='..\interface\ode_sparse_mass_matrix_aware.html'>ode_sparse_mass_matrix_aware</a>),
+            </td>
+              <td>public,</td>
+            <td>
+              pointer, nopass
+            </td>
+            <td>::</td>
+            <td><strong>sparse_mass_matrix_aware</strong></td>
+<td>=&gt; </td>
+                <td>null()</td>
+            <td>
+<p>Status-aware alternative to <code>sparse_mass_matrix</code>.</p>
             </td>
         </tr>
         <tr>
@@ -865,12 +1282,12 @@ retained. Invalid counts or gains cause DIFFEQ_INVALID_INPUT_ERROR.</p></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='..\type\ggl_container.html#boundprocedure-compute_mass_matrix~2'>compute_mass_matrix</a></strong> => ggl_mass</td>
+  <strong><a href='..\type\ggl_container.html#boundprocedure-compute_mass_matrix'>compute_mass_matrix</a></strong> => ggl_mass</td>
                   <td></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='..\type\ggl_container.html#boundprocedure-compute_rhs~2'>compute_rhs</a></strong> => ggl_rhs</td>
+  <strong><a href='..\type\ggl_container.html#boundprocedure-compute_rhs'>compute_rhs</a></strong> => ggl_rhs</td>
                   <td></td>
               </tr>
               <tr>
@@ -880,12 +1297,17 @@ retained. Invalid counts or gains cause DIFFEQ_INVALID_INPUT_ERROR.</p></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='..\type\ggl_container.html#boundprocedure-compute_sparse_mass_matrix~2'>compute_sparse_mass_matrix</a></strong> => ggl_sparse_mass</td>
+  <strong><a href='..\type\ggl_container.html#boundprocedure-compute_sparse_mass_matrix'>compute_sparse_mass_matrix</a></strong> => ggl_sparse_mass</td>
                   <td></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
   <strong><a href='..\type\ode_container.html#boundprocedure-compute_time_derivative'>compute_time_derivative</a></strong> => oc_time_derivative</td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='..\type\ode_container.html#boundprocedure-evaluate_event_function'>evaluate_event_function</a></strong> => oc_eval_event_fcn</td>
                   <td></td>
               </tr>
               <tr>
@@ -905,7 +1327,7 @@ retained. Invalid counts or gains cause DIFFEQ_INVALID_INPUT_ERROR.</p></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='..\type\ggl_container.html#boundprocedure-get_is_ode_defined~2'>get_is_ode_defined</a></strong> => ggl_is_defined</td>
+  <strong><a href='..\type\ggl_container.html#boundprocedure-get_is_ode_defined'>get_is_ode_defined</a></strong> => ggl_is_defined</td>
                   <td></td>
               </tr>
               <tr>
@@ -930,7 +1352,7 @@ retained. Invalid counts or gains cause DIFFEQ_INVALID_INPUT_ERROR.</p></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='..\type\ggl_container.html#boundprocedure-has_mass_matrix~2'>has_mass_matrix</a></strong> => ggl_has_mass</td>
+  <strong><a href='..\type\ggl_container.html#boundprocedure-has_mass_matrix'>has_mass_matrix</a></strong> => ggl_has_mass</td>
                   <td></td>
               </tr>
               <tr>
@@ -940,7 +1362,7 @@ retained. Invalid counts or gains cause DIFFEQ_INVALID_INPUT_ERROR.</p></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='..\type\ggl_container.html#boundprocedure-has_sparse_mass_matrix~2'>has_sparse_mass_matrix</a></strong> => ggl_has_sparse_mass</td>
+  <strong><a href='..\type\ggl_container.html#boundprocedure-has_sparse_mass_matrix'>has_sparse_mass_matrix</a></strong> => ggl_has_sparse_mass</td>
                   <td></td>
               </tr>
               <tr>
@@ -1018,7 +1440,7 @@ retained. Invalid counts or gains cause DIFFEQ_INVALID_INPUT_ERROR.</p></td>
             <p class="text-end">
               Documentation generated by
               <a href="https://github.com/Fortran-FOSS-Programmers/ford">FORD</a>
- on 2026-12-01 12:24 -0600             </p>
+ on 2026-12-11 14:00 -0600             </p>
           </div>
         </div>
         <br>

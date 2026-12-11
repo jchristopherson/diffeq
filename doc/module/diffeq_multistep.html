@@ -91,7 +91,7 @@
 
             <li class="list-inline-item" id="statements"><i class="fa fa-list-ol"></i>
               <a data-bs-toggle="tooltip" data-bs-placement="bottom" data-bs-html="true"
-                 title="14.5% of total for modules and submodules.">966 statements</a>
+                 title="13.9% of total for modules and submodules.">1024 statements</a>
             </li>
 
             <li class="list-inline-item" id="source-file">
@@ -228,13 +228,13 @@ newton_multistep_integrator, which supplies that corrector.</p>
         <ul class="list-group list-group-flush">
             <li class="list-group-item">
               <ul class="list-inline">
+                  <li class="list-inline-item"><a href='diffeq_sparse_workspace.html'>diffeq_sparse_workspace</a></li>
                   <li class="list-inline-item">linalg</li>
-                  <li class="list-inline-item"><a href='http://fortranwiki.org/fortran/show/iso_fortran_env'>iso_fortran_env</a></li>
                   <li class="list-inline-item"><a href='http://fortranwiki.org/fortran/show/ieee_arithmetic'>ieee_arithmetic</a></li>
                   <li class="list-inline-item"><a href='diffeq_dense_workspace.html'>diffeq_dense_workspace</a></li>
                   <li class="list-inline-item"><a href='diffeq_base.html'>diffeq_base</a></li>
                   <li class="list-inline-item"><a href='diffeq_errors.html'>diffeq_errors</a></li>
-                  <li class="list-inline-item"><a href='diffeq_sparse_workspace.html'>diffeq_sparse_workspace</a></li>
+                  <li class="list-inline-item"><a href='http://fortranwiki.org/fortran/show/iso_fortran_env'>iso_fortran_env</a></li>
               </ul>
             </li>
         </ul>
@@ -326,7 +326,7 @@ parameter
     <ul class="list-group">
         <li class="list-group-item">
               <h3>
-    public  subroutine build_linearized_system(this, sys, h, x, y, A, b, args)  
+    public  subroutine build_linearized_system(this, sys, h, x, y, A, b, args, err)  
 
     </h3>
   <p>Builds the linearized system used to compute the solution for the
@@ -346,7 +346,7 @@ implicit step via Newton iteration.  This routine forms matrices
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-this~49"></span>
+              <span class="anchor" id="variable-this~202"></span>
               class(<a href='..\type\newton_multistep_integrator.html'>newton_multistep_integrator</a>),
             </td>
 <td>intent(inout)</td>
@@ -361,7 +361,7 @@ implicit step via Newton iteration.  This routine forms matrices
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-sys~17"></span>
+              <span class="anchor" id="variable-sys~40"></span>
               class(<a href='..\type\ode_container.html'>ode_container</a>),
             </td>
 <td>intent(inout)</td>
@@ -376,7 +376,7 @@ implicit step via Newton iteration.  This routine forms matrices
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-h~18"></span>
+              <span class="anchor" id="variable-h~38"></span>
               real(kind=real64),
             </td>
 <td>intent(in)</td>
@@ -391,7 +391,7 @@ implicit step via Newton iteration.  This routine forms matrices
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-x~50"></span>
+              <span class="anchor" id="variable-x~146"></span>
               real(kind=real64),
             </td>
 <td>intent(in)</td>
@@ -406,7 +406,7 @@ implicit step via Newton iteration.  This routine forms matrices
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-y~21"></span>
+              <span class="anchor" id="variable-y~85"></span>
               real(kind=real64),
             </td>
 <td>intent(in),</td>
@@ -437,7 +437,7 @@ implicit step via Newton iteration.  This routine forms matrices
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-b~8"></span>
+              <span class="anchor" id="variable-b~11"></span>
               real(kind=real64),
             </td>
 <td>intent(out),</td>
@@ -454,7 +454,7 @@ that the Newton update is <script type="math/tex">y \leftarrow y + \delta</scrip
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-args~17"></span>
+              <span class="anchor" id="variable-args~77"></span>
               class(*),
             </td>
 <td>intent(in),</td>
@@ -466,6 +466,21 @@ that the Newton update is <script type="math/tex">y \leftarrow y + \delta</scrip
             <td>
                 <p>An optional argument that can be used to pass information
 in and out of the differential equation subroutine.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-err~72"></span>
+              type(<a href='..\type\ode_callback_error.html'>ode_callback_error</a>),
+            </td>
+<td>intent(out)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>err</strong></td>
+            <td>
+                <p>Callback status.</p>
             </td>
         </tr>
     </tbody>
@@ -485,7 +500,7 @@ in and out of the differential equation subroutine.</p>
     <ul class="list-group">
         <li class="list-group-item">
               <h3>
-    public  subroutine build_sparse_linearized_system(this, sys, h, x, y, A, b, args)  
+    public  subroutine build_sparse_linearized_system(this, sys, h, x, y, A, b, args, err)  
 
     </h3>
   <p>Builds the linearized system used to compute the solution for the
@@ -505,7 +520,7 @@ implicit step via Newton iteration.  This routine forms matrices
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-this~50"></span>
+              <span class="anchor" id="variable-this~203"></span>
               class(<a href='..\type\newton_multistep_integrator.html'>newton_multistep_integrator</a>),
             </td>
 <td>intent(inout)</td>
@@ -520,7 +535,7 @@ implicit step via Newton iteration.  This routine forms matrices
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-sys~18"></span>
+              <span class="anchor" id="variable-sys~41"></span>
               class(<a href='..\type\ode_container.html'>ode_container</a>),
             </td>
 <td>intent(inout)</td>
@@ -535,7 +550,7 @@ implicit step via Newton iteration.  This routine forms matrices
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-h~19"></span>
+              <span class="anchor" id="variable-h~39"></span>
               real(kind=real64),
             </td>
 <td>intent(in)</td>
@@ -550,7 +565,7 @@ implicit step via Newton iteration.  This routine forms matrices
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-x~51"></span>
+              <span class="anchor" id="variable-x~147"></span>
               real(kind=real64),
             </td>
 <td>intent(in)</td>
@@ -565,7 +580,7 @@ implicit step via Newton iteration.  This routine forms matrices
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-y~22"></span>
+              <span class="anchor" id="variable-y~86"></span>
               real(kind=real64),
             </td>
 <td>intent(in),</td>
@@ -596,7 +611,7 @@ implicit step via Newton iteration.  This routine forms matrices
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-b~9"></span>
+              <span class="anchor" id="variable-b~12"></span>
               real(kind=real64),
             </td>
 <td>intent(out),</td>
@@ -613,7 +628,7 @@ that the Newton update is <script type="math/tex">y \leftarrow y + \delta</scrip
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-args~18"></span>
+              <span class="anchor" id="variable-args~78"></span>
               class(*),
             </td>
 <td>intent(in),</td>
@@ -625,6 +640,21 @@ that the Newton update is <script type="math/tex">y \leftarrow y + \delta</scrip
             <td>
                 <p>An optional argument that can be used to pass information
 in and out of the differential equation subroutine.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-err~73"></span>
+              type(<a href='..\type\ode_callback_error.html'>ode_callback_error</a>),
+            </td>
+<td>intent(out)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>err</strong></td>
+            <td>
+                <p>Callback status.</p>
             </td>
         </tr>
     </tbody>
@@ -644,7 +674,7 @@ in and out of the differential equation subroutine.</p>
     <ul class="list-group">
         <li class="list-group-item">
               <h3>
-    public  subroutine multistep_corrector(this, sys, h, x, ypred, ynew, converged, args)  
+    public  subroutine multistep_corrector(this, sys, h, x, ypred, ynew, converged, args, err)  
 
     </h3>
   <p>Refines the prediction by applying the implicit formula.</p>
@@ -662,7 +692,7 @@ in and out of the differential equation subroutine.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-this~52"></span>
+              <span class="anchor" id="variable-this~205"></span>
               class(<a href='..\type\multistep_integrator.html'>multistep_integrator</a>),
             </td>
 <td>intent(inout)</td>
@@ -677,7 +707,7 @@ in and out of the differential equation subroutine.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-sys~20"></span>
+              <span class="anchor" id="variable-sys~43"></span>
               class(<a href='..\type\ode_container.html'>ode_container</a>),
             </td>
 <td>intent(inout)</td>
@@ -692,7 +722,7 @@ in and out of the differential equation subroutine.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-h~21"></span>
+              <span class="anchor" id="variable-h~41"></span>
               real(kind=real64),
             </td>
 <td>intent(in)</td>
@@ -707,7 +737,7 @@ in and out of the differential equation subroutine.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-x~53"></span>
+              <span class="anchor" id="variable-x~149"></span>
               real(kind=real64),
             </td>
 <td>intent(in)</td>
@@ -752,7 +782,7 @@ in and out of the differential equation subroutine.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-converged~2"></span>
+              <span class="anchor" id="variable-converged~4"></span>
               logical,
             </td>
 <td>intent(out)</td>
@@ -768,7 +798,7 @@ the step is retried on a shorter step size.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-args~20"></span>
+              <span class="anchor" id="variable-args~80"></span>
               class(*),
             </td>
 <td>intent(in),</td>
@@ -780,6 +810,21 @@ the step is retried on a shorter step size.</p>
             <td>
                 <p>An optional argument that can be used to pass information
 in and out of the differential equation subroutine.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-err~75"></span>
+              type(<a href='..\type\ode_callback_error.html'>ode_callback_error</a>),
+            </td>
+<td>intent(out)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>err</strong></td>
+            <td>
+                <p>Callback status.</p>
             </td>
         </tr>
     </tbody>
@@ -819,7 +864,7 @@ of the method at the requested order.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-this~54"></span>
+              <span class="anchor" id="variable-this~207"></span>
               class(<a href='..\type\multistep_integrator.html'>multistep_integrator</a>),
             </td>
 <td>intent(in)</td>
@@ -834,7 +879,7 @@ of the method at the requested order.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-k~15"></span>
+              <span class="anchor" id="variable-k~22"></span>
               integer,
             </td>
 <td>intent(in)</td>
@@ -887,7 +932,7 @@ of the method at the requested order.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-this~53"></span>
+              <span class="anchor" id="variable-this~206"></span>
               class(<a href='..\type\multistep_integrator.html'>multistep_integrator</a>),
             </td>
 <td>intent(in)</td>
@@ -922,7 +967,7 @@ of the method at the requested order.</p>
     <ul class="list-group">
         <li class="list-group-item">
               <h3>
-    public  subroutine predictor_step(this, sys, h, x, y, f, yn, fn, args)  
+    public  subroutine predictor_step(this, sys, h, x, y, f, yn, fn, args, err)  
 
     </h3>
   <p>Evaluates the predictor.</p>
@@ -945,7 +990,7 @@ once per step attempt.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-this~51"></span>
+              <span class="anchor" id="variable-this~204"></span>
               class(<a href='..\type\multistep_integrator.html'>multistep_integrator</a>),
             </td>
 <td>intent(inout)</td>
@@ -960,7 +1005,7 @@ once per step attempt.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-sys~19"></span>
+              <span class="anchor" id="variable-sys~42"></span>
               class(<a href='..\type\ode_container.html'>ode_container</a>),
             </td>
 <td>intent(inout)</td>
@@ -975,7 +1020,7 @@ once per step attempt.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-h~20"></span>
+              <span class="anchor" id="variable-h~40"></span>
               real(kind=real64),
             </td>
 <td>intent(in)</td>
@@ -990,7 +1035,7 @@ once per step attempt.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-x~52"></span>
+              <span class="anchor" id="variable-x~148"></span>
               real(kind=real64),
             </td>
 <td>intent(in)</td>
@@ -1005,7 +1050,7 @@ once per step attempt.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-y~23"></span>
+              <span class="anchor" id="variable-y~87"></span>
               real(kind=real64),
             </td>
 <td>intent(in),</td>
@@ -1020,7 +1065,7 @@ once per step attempt.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-f~12"></span>
+              <span class="anchor" id="variable-f~30"></span>
               real(kind=real64),
             </td>
 <td>intent(in),</td>
@@ -1037,7 +1082,7 @@ values of <script type="math/tex">y'</script> rather than of <script type="math/
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-yn~12"></span>
+              <span class="anchor" id="variable-yn~25"></span>
               real(kind=real64),
             </td>
 <td>intent(out),</td>
@@ -1053,7 +1098,7 @@ solution estimate at x + h.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-fn~12"></span>
+              <span class="anchor" id="variable-fn~24"></span>
               real(kind=real64),
             </td>
 <td>intent(out),</td>
@@ -1069,7 +1114,7 @@ derivative estimate at x + h.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-args~19"></span>
+              <span class="anchor" id="variable-args~79"></span>
               class(*),
             </td>
 <td>intent(in),</td>
@@ -1081,6 +1126,21 @@ derivative estimate at x + h.</p>
             <td>
                 <p>An optional argument that can be used to pass information
 in and out of the differential equation subroutine.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-err~74"></span>
+              type(<a href='..\type\ode_callback_error.html'>ode_callback_error</a>),
+            </td>
+<td>intent(out)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>err</strong></td>
+            <td>
+                <p>Callback status.</p>
             </td>
         </tr>
     </tbody>
@@ -1137,7 +1197,7 @@ integrator instance must not be used by concurrent or nested solves.</p>
                 <td></td>
             <td>
 <p>The ODE event solver.  Enable event detection by defining the
-event_function in the <a href="..\type\ode_container.html">ode_container</a> object.</p>
+event_function or event_function_aware in the <a href="..\type\ode_container.html">ode_container</a> object.</p>
             </td>
         </tr>
     </tbody>
@@ -1162,7 +1222,7 @@ buffer.</p></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='..\type\multistep_integrator.html#boundprocedure-compute_dense_output'>compute_dense_output</a></strong> => mi_dense_output</td>
+  <strong><a href='..\type\multistep_integrator.html#boundprocedure-compute_dense_output~3'>compute_dense_output</a></strong> => mi_dense_output</td>
                   <td></td>
               </tr>
               <tr>
@@ -1192,7 +1252,7 @@ buffer.</p></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='..\type\ode_integrator.html#boundprocedure-estimate_next_step_size'>estimate_next_step_size</a></strong> => oi_next_step</td>
+  <strong><a href='..\type\ode_integrator.html#boundprocedure-estimate_next_step_size~2'>estimate_next_step_size</a></strong> => oi_next_step</td>
                   <td><p>Estimates the next step size.</p></td>
               </tr>
               <tr>
@@ -1258,7 +1318,7 @@ the final value in the integration range.</p></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='..\type\multistep_integrator.html#boundprocedure-get_order~4'>get_order</a></strong> => mi_get_order</td>
+  <strong><a href='..\type\multistep_integrator.html#boundprocedure-get_order~9'>get_order</a></strong> => mi_get_order</td>
                   <td><p>Gets the order currently in use.</p></td>
               </tr>
               <tr>
@@ -1318,7 +1378,7 @@ the final value in the integration range.</p></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='..\type\multistep_integrator.html#boundprocedure-interpolate~4'>interpolate</a></strong> => mi_interpolate</td>
+  <strong><a href='..\type\multistep_integrator.html#boundprocedure-interpolate~8'>interpolate</a></strong> => mi_interpolate</td>
                   <td><p>Interpolates the solution history to the requested point.</p></td>
               </tr>
               <tr>
@@ -1368,7 +1428,7 @@ the final value in the integration range.</p></td>
               </tr>
               <tr>
                 <td>  generic, public ::
-  <strong><a href='..\type\multistep_integrator.html#boundprocedure-set_absolute_tolerance~7'>set_absolute_tolerance</a></strong> => oi_set_abs_tol, oi_set_abs_tols</td>
+  <strong><a href='..\type\multistep_integrator.html#boundprocedure-set_absolute_tolerance~13'>set_absolute_tolerance</a></strong> => oi_set_abs_tol, oi_set_abs_tols</td>
                   <td><p>Sets the absolute error tolerance.</p></td>
               </tr>
               <tr>
@@ -1404,7 +1464,7 @@ the final value in the integration range.</p></td>
               </tr>
               <tr>
                 <td>  generic, public ::
-  <strong><a href='..\type\multistep_integrator.html#boundprocedure-set_relative_tolerance~7'>set_relative_tolerance</a></strong> => oi_set_rel_tol, oi_set_rel_tols</td>
+  <strong><a href='..\type\multistep_integrator.html#boundprocedure-set_relative_tolerance~13'>set_relative_tolerance</a></strong> => oi_set_rel_tol, oi_set_rel_tols</td>
                   <td><p>Sets the relative error tolerance.</p></td>
               </tr>
               <tr>
@@ -1424,7 +1484,7 @@ the final value in the integration range.</p></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='..\type\multistep_integrator.html#boundprocedure-solve~3'>solve</a></strong> => mi_ode_solver</td>
+  <strong><a href='..\type\multistep_integrator.html#boundprocedure-solve~7'>solve</a></strong> => mi_ode_solver</td>
                   <td><p>Solves the supplied system of ODE's.</p></td>
               </tr>
           </tbody>
@@ -1471,7 +1531,7 @@ equation is solved by Newton iteration.</p><a href="../type/newton_multistep_int
                 <td></td>
             <td>
 <p>The ODE event solver.  Enable event detection by defining the
-event_function in the <a href="..\type\ode_container.html">ode_container</a> object.</p>
+event_function or event_function_aware in the <a href="..\type\ode_container.html">ode_container</a> object.</p>
             </td>
         </tr>
     </tbody>
@@ -1506,7 +1566,7 @@ buffer.</p></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='..\type\multistep_integrator.html#boundprocedure-compute_dense_output'>compute_dense_output</a></strong> => mi_dense_output</td>
+  <strong><a href='..\type\multistep_integrator.html#boundprocedure-compute_dense_output~3'>compute_dense_output</a></strong> => mi_dense_output</td>
                   <td></td>
               </tr>
               <tr>
@@ -1536,7 +1596,7 @@ buffer.</p></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='..\type\ode_integrator.html#boundprocedure-estimate_next_step_size'>estimate_next_step_size</a></strong> => oi_next_step</td>
+  <strong><a href='..\type\ode_integrator.html#boundprocedure-estimate_next_step_size~2'>estimate_next_step_size</a></strong> => oi_next_step</td>
                   <td><p>Estimates the next step size.</p></td>
               </tr>
               <tr>
@@ -1627,12 +1687,12 @@ the final value in the integration range.</p></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='..\type\newton_multistep_integrator.html#boundprocedure-get_newton_step_limit'>get_newton_step_limit</a></strong> => mi_get_newton_step_limit</td>
+  <strong><a href='..\type\newton_multistep_integrator.html#boundprocedure-get_newton_step_limit~2'>get_newton_step_limit</a></strong> => mi_get_newton_step_limit</td>
                   <td><p>Gets the maximum number of Newton iterations allowed.</p></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='..\type\newton_multistep_integrator.html#boundprocedure-get_newton_tolerance'>get_newton_tolerance</a></strong> => mi_get_newton_tolerance</td>
+  <strong><a href='..\type\newton_multistep_integrator.html#boundprocedure-get_newton_tolerance~2'>get_newton_tolerance</a></strong> => mi_get_newton_tolerance</td>
                   <td><p>Gets the Newton iteration convergence tolerance.</p></td>
               </tr>
               <tr>
@@ -1642,7 +1702,7 @@ the final value in the integration range.</p></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='..\type\multistep_integrator.html#boundprocedure-get_order~4'>get_order</a></strong> => mi_get_order</td>
+  <strong><a href='..\type\multistep_integrator.html#boundprocedure-get_order~9'>get_order</a></strong> => mi_get_order</td>
                   <td><p>Gets the order currently in use.</p></td>
               </tr>
               <tr>
@@ -1702,7 +1762,7 @@ the final value in the integration range.</p></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='..\type\multistep_integrator.html#boundprocedure-interpolate~4'>interpolate</a></strong> => mi_interpolate</td>
+  <strong><a href='..\type\multistep_integrator.html#boundprocedure-interpolate~8'>interpolate</a></strong> => mi_interpolate</td>
                   <td><p>Interpolates the solution history to the requested point.</p></td>
               </tr>
               <tr>
@@ -1762,7 +1822,7 @@ the final value in the integration range.</p></td>
               </tr>
               <tr>
                 <td>  generic, public ::
-  <strong><a href='..\type\newton_multistep_integrator.html#boundprocedure-set_absolute_tolerance~8'>set_absolute_tolerance</a></strong> => oi_set_abs_tol, oi_set_abs_tols</td>
+  <strong><a href='..\type\newton_multistep_integrator.html#boundprocedure-set_absolute_tolerance~14'>set_absolute_tolerance</a></strong> => oi_set_abs_tol, oi_set_abs_tols</td>
                   <td><p>Sets the absolute error tolerance.</p></td>
               </tr>
               <tr>
@@ -1818,17 +1878,17 @@ the final value in the integration range.</p></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='..\type\newton_multistep_integrator.html#boundprocedure-set_newton_step_limit'>set_newton_step_limit</a></strong> => mi_set_newton_step_limit</td>
+  <strong><a href='..\type\newton_multistep_integrator.html#boundprocedure-set_newton_step_limit~2'>set_newton_step_limit</a></strong> => mi_set_newton_step_limit</td>
                   <td><p>Sets the maximum number of Newton iterations allowed.</p></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='..\type\newton_multistep_integrator.html#boundprocedure-set_newton_tolerance'>set_newton_tolerance</a></strong> => mi_set_newton_tolerance</td>
+  <strong><a href='..\type\newton_multistep_integrator.html#boundprocedure-set_newton_tolerance~2'>set_newton_tolerance</a></strong> => mi_set_newton_tolerance</td>
                   <td><p>Sets the Newton iteration convergence tolerance.</p></td>
               </tr>
               <tr>
                 <td>  generic, public ::
-  <strong><a href='..\type\newton_multistep_integrator.html#boundprocedure-set_relative_tolerance~8'>set_relative_tolerance</a></strong> => oi_set_rel_tol, oi_set_rel_tols</td>
+  <strong><a href='..\type\newton_multistep_integrator.html#boundprocedure-set_relative_tolerance~14'>set_relative_tolerance</a></strong> => oi_set_rel_tol, oi_set_rel_tols</td>
                   <td><p>Sets the relative error tolerance.</p></td>
               </tr>
               <tr>
@@ -1848,7 +1908,7 @@ the final value in the integration range.</p></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='..\type\multistep_integrator.html#boundprocedure-solve~3'>solve</a></strong> => mi_ode_solver</td>
+  <strong><a href='..\type\multistep_integrator.html#boundprocedure-solve~7'>solve</a></strong> => mi_ode_solver</td>
                   <td><p>Solves the supplied system of ODE's.</p></td>
               </tr>
               <tr>
@@ -1892,7 +1952,7 @@ the final value in the integration range.</p></td>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-x~72"></span>
+              <span class="anchor" id="variable-x~168"></span>
               real(kind=real64),
             </td>
 <td>intent(in),</td>
@@ -1907,7 +1967,7 @@ the final value in the integration range.</p></td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-d~3"></span>
+              <span class="anchor" id="variable-d~6"></span>
               real(kind=real64),
             </td>
 <td>intent(in),</td>
@@ -1937,7 +1997,7 @@ the final value in the integration range.</p></td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-y~31"></span>
+              <span class="anchor" id="variable-y~95"></span>
               real(kind=real64),
             </td>
 <td>intent(out),</td>
@@ -1978,7 +2038,7 @@ interpolating the supplied points.</p><a href="../proc/newton_divided_difference
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-x~71"></span>
+              <span class="anchor" id="variable-x~167"></span>
               real(kind=real64),
             </td>
 <td>intent(in),</td>
@@ -1993,7 +2053,7 @@ interpolating the supplied points.</p><a href="../proc/newton_divided_difference
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-y~30"></span>
+              <span class="anchor" id="variable-y~94"></span>
               real(kind=real64),
             </td>
 <td>intent(in),</td>
@@ -2008,7 +2068,7 @@ interpolating the supplied points.</p><a href="../proc/newton_divided_difference
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-d~2"></span>
+              <span class="anchor" id="variable-d~5"></span>
               real(kind=real64),
             </td>
 <td>intent(out),</td>
@@ -2051,7 +2111,7 @@ interpolating the supplied points.</p><a href="../proc/newton_divided_difference
             <p class="text-end">
               Documentation generated by
               <a href="https://github.com/Fortran-FOSS-Programmers/ford">FORD</a>
- on 2026-12-01 12:24 -0600             </p>
+ on 2026-12-11 14:00 -0600             </p>
           </div>
         </div>
         <br>

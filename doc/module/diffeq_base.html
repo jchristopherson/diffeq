@@ -91,7 +91,7 @@
 
             <li class="list-inline-item" id="statements"><i class="fa fa-list-ol"></i>
               <a data-bs-toggle="tooltip" data-bs-placement="bottom" data-bs-html="true"
-                 title="15.4% of total for modules and submodules.">1025 statements</a>
+                 title="18.3% of total for modules and submodules.">1341 statements</a>
             </li>
 
             <li class="list-inline-item" id="source-file">
@@ -139,6 +139,7 @@
       </a>
       <div id="inters-0" class="collapse">
         <div class="list-group list-group-flush">
+            <a class="list-group-item" href="../module/diffeq_base.html#interface-ode_callback_error">ode_callback_error</a>
             <a class="list-group-item" href="../module/diffeq_base.html#interface-ode_integration_status">ode_integration_status</a>
         </div>
       </div>
@@ -153,14 +154,21 @@
         <div class="list-group list-group-flush">
             <a class="list-group-item" href="../module/diffeq_base.html#interface-ode">ode</a>
             <a class="list-group-item" href="../module/diffeq_base.html#interface-ode_ad">ode_ad</a>
+            <a class="list-group-item" href="../module/diffeq_base.html#interface-ode_ad_aware">ode_ad_aware</a>
+            <a class="list-group-item" href="../module/diffeq_base.html#interface-ode_aware">ode_aware</a>
             <a class="list-group-item" href="../module/diffeq_base.html#interface-ode_dense_output">ode_dense_output</a>
             <a class="list-group-item" href="../module/diffeq_base.html#interface-ode_event_function">ode_event_function</a>
+            <a class="list-group-item" href="../module/diffeq_base.html#interface-ode_event_function_aware">ode_event_function_aware</a>
             <a class="list-group-item" href="../module/diffeq_base.html#interface-ode_integer_inquiry">ode_integer_inquiry</a>
             <a class="list-group-item" href="../module/diffeq_base.html#interface-ode_jacobian">ode_jacobian</a>
+            <a class="list-group-item" href="../module/diffeq_base.html#interface-ode_jacobian_aware">ode_jacobian_aware</a>
             <a class="list-group-item" href="../module/diffeq_base.html#interface-ode_mass_matrix">ode_mass_matrix</a>
+            <a class="list-group-item" href="../module/diffeq_base.html#interface-ode_mass_matrix_aware">ode_mass_matrix_aware</a>
             <a class="list-group-item" href="../module/diffeq_base.html#interface-ode_solver">ode_solver</a>
             <a class="list-group-item" href="../module/diffeq_base.html#interface-ode_sparse_jacobian">ode_sparse_jacobian</a>
+            <a class="list-group-item" href="../module/diffeq_base.html#interface-ode_sparse_jacobian_aware">ode_sparse_jacobian_aware</a>
             <a class="list-group-item" href="../module/diffeq_base.html#interface-ode_sparse_mass_matrix">ode_sparse_mass_matrix</a>
+            <a class="list-group-item" href="../module/diffeq_base.html#interface-ode_sparse_mass_matrix_aware">ode_sparse_mass_matrix_aware</a>
             <a class="list-group-item" href="../module/diffeq_base.html#interface-ode_status">ode_status</a>
         </div>
       </div>
@@ -173,6 +181,7 @@
       </a>
       <div id="types-0" class="collapse">
         <div class="list-group list-group-flush">
+            <a class="list-group-item" href="../module/diffeq_base.html#type-ode_callback_error">ode_callback_error</a>
             <a class="list-group-item" href="../module/diffeq_base.html#type-ode_container">ode_container</a>
             <a class="list-group-item" href="../module/diffeq_base.html#type-ode_event_solver">ode_event_solver</a>
             <a class="list-group-item" href="../module/diffeq_base.html#type-ode_event_statistics">ode_event_statistics</a>
@@ -205,12 +214,12 @@
         <ul class="list-group list-group-flush">
             <li class="list-group-item">
               <ul class="list-inline">
-                  <li class="list-inline-item"><a href='http://fortranwiki.org/fortran/show/iso_fortran_env'>iso_fortran_env</a></li>
                   <li class="list-inline-item"><a href='http://fortranwiki.org/fortran/show/ieee_arithmetic'>ieee_arithmetic</a></li>
-                  <li class="list-inline-item">autodiff</li>
                   <li class="list-inline-item"><a href='diffeq_containers.html'>diffeq_containers</a></li>
-                  <li class="list-inline-item"><a href='https://www.openmp.org/spec-html/5.1/openmpch3.html#x156-1890003'>omp_lib</a></li>
                   <li class="list-inline-item"><a href='diffeq_errors.html'>diffeq_errors</a></li>
+                  <li class="list-inline-item">autodiff</li>
+                  <li class="list-inline-item"><a href='http://fortranwiki.org/fortran/show/iso_fortran_env'>iso_fortran_env</a></li>
+                  <li class="list-inline-item"><a href='https://www.openmp.org/spec-html/5.1/openmpch3.html#x156-1890003'>omp_lib</a></li>
               </ul>
             </li>
         </ul>
@@ -225,6 +234,74 @@
 
         <section>
           <h2>Interfaces</h2>
+              <div class="card">
+    <div class="card-header bg-light codesum">
+      <span class="anchor" id="interface-ode_callback_error"></span>
+      <h3>public        interface <a href='..\interface\ode_callback_error.html'>ode_callback_error</a> 
+      </h3>
+    </div>
+    <ul class="list-group">
+          <li class="list-group-item">
+                <h3>
+    private pure function oce_init(code, recoverable) result(rst)  
+
+    </h3>
+  <p>Initializes a new <a href="..\type\ode_callback_error.html">ode_callback_error</a> object.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-code"></span>
+              integer,
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>code</strong></td>
+            <td>
+                <p>The error code.  The default is 0 indicating no error.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-recoverable"></span>
+              logical,
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>recoverable</strong></td>
+            <td>
+                <p>True if the error is recoverable; else, false.  The default is false.</p>
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+    <h4>
+    Return Value
+    <small>type(<a href='..\type\ode_callback_error.html'>ode_callback_error</a>)</small>
+    </h4>
+    
+
+          </li>
+    </ul>
+  </div>
+
               <div class="card">
     <div class="card-header bg-light codesum">
       <span class="anchor" id="interface-ode_integration_status"></span>
@@ -252,7 +329,7 @@
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-x~84"></span>
+              <span class="anchor" id="variable-x~99"></span>
               real(kind=real64),
             </td>
 <td>intent(in)</td>
@@ -267,7 +344,7 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-h~33"></span>
+              <span class="anchor" id="variable-h~25"></span>
               real(kind=real64),
             </td>
 <td>intent(in)</td>
@@ -355,7 +432,7 @@ ODE's to integrate.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-x~75"></span>
+              <span class="anchor" id="variable-x~83"></span>
               real(kind=real64),
             </td>
 <td>intent(in)</td>
@@ -370,7 +447,7 @@ ODE's to integrate.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-y~32"></span>
+              <span class="anchor" id="variable-y~41"></span>
               real(kind=real64),
             </td>
 <td>intent(in),</td>
@@ -401,7 +478,7 @@ written.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-args~29"></span>
+              <span class="anchor" id="variable-args~42"></span>
               class(*),
             </td>
 <td>intent(in),</td>
@@ -450,7 +527,7 @@ Jacobian evaluations, where appropriate.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-x~76"></span>
+              <span class="anchor" id="variable-x~85"></span>
               type(dual),
             </td>
 <td>intent(in)</td>
@@ -465,7 +542,7 @@ Jacobian evaluations, where appropriate.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-y~33"></span>
+              <span class="anchor" id="variable-y~43"></span>
               type(dual),
             </td>
 <td>intent(in),</td>
@@ -480,7 +557,7 @@ Jacobian evaluations, where appropriate.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-dydx~4"></span>
+              <span class="anchor" id="variable-dydx~5"></span>
               type(dual),
             </td>
 <td>intent(out),</td>
@@ -497,7 +574,7 @@ expressions or constant assignment rather than setting x alone.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-args~30"></span>
+              <span class="anchor" id="variable-args~44"></span>
               class(*),
             </td>
 <td>intent(in),</td>
@@ -511,6 +588,228 @@ expressions or constant assignment rather than setting x alone.</p>
 into the routine. Repeated evaluations at the same values
 must describe the same function, regardless of seeds. The
 callback must be thread-safe when the thread count exceeds one.</p>
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+
+      </li>
+    </ul>
+  </div>
+
+              <div class="card">
+    <div class="card-header codesum"><span class="anchor" id="interface-ode_ad_aware"></span><h3>abstract interface
+        
+    </h3></div>
+    <ul class="list-group">
+      <li class="list-group-item">
+            <h3>
+    public  subroutine ode_ad_aware(x, y, dydx, err, args)  
+
+    </h3>
+  <p>An interface to a status-aware routine containing a system of 
+first order ODE's to integrate leveraging automatic 
+differentiation for Jacobian evaluations, where appropriate.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-x~86"></span>
+              type(dual),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>x</strong></td>
+            <td>
+                <p>The current value of the independent variable.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-y~44"></span>
+              type(dual),
+            </td>
+<td>intent(in),</td>
+              <td></td>            <td>
+              dimension(:)
+            </td>
+            <td>::</td>
+            <td><strong>y</strong></td>
+            <td>
+                <p>An N-element array containing the current state vector.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-dydx~6"></span>
+              type(dual),
+            </td>
+<td>intent(out),</td>
+              <td></td>            <td>
+              dimension(:)
+            </td>
+            <td>::</td>
+            <td><strong>dydx</strong></td>
+            <td>
+                <p>An N-element array where the derivative values will be
+written. Assign both components of every element, using AD
+expressions or constant assignment rather than setting x alone.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-err~44"></span>
+              type(<a href='..\type\ode_callback_error.html'>ode_callback_error</a>),
+            </td>
+<td>intent(out)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>err</strong></td>
+            <td>
+                <p>A means of passing error information to the solver.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-args~45"></span>
+              class(*),
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>args</strong></td>
+            <td>
+                <p>An optional argument that can be used to pass information
+into the routine. Repeated evaluations at the same values
+must describe the same function, regardless of seeds. The
+callback must be thread-safe when the thread count exceeds one.</p>
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+
+      </li>
+    </ul>
+  </div>
+
+              <div class="card">
+    <div class="card-header codesum"><span class="anchor" id="interface-ode_aware"></span><h3>abstract interface
+        
+    </h3></div>
+    <ul class="list-group">
+      <li class="list-group-item">
+            <h3>
+    public  subroutine ode_aware(x, y, dydx, err, args)  
+
+    </h3>
+  <p>An interface to a status-aware routine containing a system of
+first order ODE's to integrate.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-x~84"></span>
+              real(kind=real64),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>x</strong></td>
+            <td>
+                <p>The current value of the independent variable.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-y~42"></span>
+              real(kind=real64),
+            </td>
+<td>intent(in),</td>
+              <td></td>            <td>
+              dimension(:)
+            </td>
+            <td>::</td>
+            <td><strong>y</strong></td>
+            <td>
+                <p>An N-element array containing the current state vector.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-dydx~4"></span>
+              real(kind=real64),
+            </td>
+<td>intent(out),</td>
+              <td></td>            <td>
+              dimension(:)
+            </td>
+            <td>::</td>
+            <td><strong>dydx</strong></td>
+            <td>
+                <p>An N-element array where the derivative values will be
+written.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-err~43"></span>
+              type(<a href='..\type\ode_callback_error.html'>ode_callback_error</a>),
+            </td>
+<td>intent(out)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>err</strong></td>
+            <td>
+                <p>A means of passing error information to the solver.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-args~43"></span>
+              class(*),
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>args</strong></td>
+            <td>
+                <p>An optional argument that can be used to pass information
+in and out of the routine.</p>
             </td>
         </tr>
     </tbody>
@@ -546,7 +845,7 @@ callback must be thread-safe when the thread count exceeds one.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-this~97"></span>
+              <span class="anchor" id="variable-this~99"></span>
               class(<a href='..\type\ode_integrator.html'>ode_integrator</a>),
             </td>
 <td>intent(in)</td>
@@ -561,7 +860,7 @@ callback must be thread-safe when the thread count exceeds one.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-x~82"></span>
+              <span class="anchor" id="variable-x~97"></span>
               real(kind=real64),
             </td>
 <td>intent(in)</td>
@@ -576,7 +875,7 @@ callback must be thread-safe when the thread count exceeds one.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-y~39"></span>
+              <span class="anchor" id="variable-y~55"></span>
               real(kind=real64),
             </td>
 <td>intent(out)</td>
@@ -622,7 +921,7 @@ callback must be thread-safe when the thread count exceeds one.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-x~79"></span>
+              <span class="anchor" id="variable-x~91"></span>
               real(kind=real64),
             </td>
 <td>intent(in)</td>
@@ -637,7 +936,7 @@ callback must be thread-safe when the thread count exceeds one.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-y~36"></span>
+              <span class="anchor" id="variable-y~49"></span>
               real(kind=real64),
             </td>
 <td>intent(in),</td>
@@ -652,7 +951,7 @@ callback must be thread-safe when the thread count exceeds one.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-f~15"></span>
+              <span class="anchor" id="variable-f~21"></span>
               real(kind=real64),
             </td>
 <td>intent(out),</td>
@@ -663,14 +962,125 @@ callback must be thread-safe when the thread count exceeds one.</p>
             <td><strong>f</strong></td>
             <td>
                 <p>An M-element array containing the values of the event
-functions.  The solver attempts to find the situation 
-where f equals zero thereby signaling an event.  Notice, M 
+functions.  The solver attempts to find the situation
+where f equals zero thereby signaling an event.  Notice, M
 need not equal N (N is the number of state variables).</p>
             </td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-args~33"></span>
+              <span class="anchor" id="variable-args~50"></span>
+              class(*),
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>args</strong></td>
+            <td>
+                <p>An optional argument that can be used to pass information
+in and out of the routine.</p>
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+
+      </li>
+    </ul>
+  </div>
+
+              <div class="card">
+    <div class="card-header codesum"><span class="anchor" id="interface-ode_event_function_aware"></span><h3>abstract interface
+        
+    </h3></div>
+    <ul class="list-group">
+      <li class="list-group-item">
+            <h3>
+    public  subroutine ode_event_function_aware(x, y, f, err, args)  
+
+    </h3>
+  <p>A status-aware implementation of <code>ode_event_function</code>.
+When <code>err%error_flag</code> is nonzero, the event values are undefined.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-x~92"></span>
+              real(kind=real64),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>x</strong></td>
+            <td>
+                <p>The current value of the independent variable.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-y~50"></span>
+              real(kind=real64),
+            </td>
+<td>intent(in),</td>
+              <td></td>            <td>
+              dimension(:)
+            </td>
+            <td>::</td>
+            <td><strong>y</strong></td>
+            <td>
+                <p>An N-element array containing the current state vector.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-f~22"></span>
+              real(kind=real64),
+            </td>
+<td>intent(out),</td>
+              <td></td>            <td>
+              dimension(:)
+            </td>
+            <td>::</td>
+            <td><strong>f</strong></td>
+            <td>
+                <p>An M-element array containing the values of the event
+functions.  The solver attempts to find the situation
+where f equals zero thereby signaling an event.  Notice, M
+need not equal N (N is the number of state variables).</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-err~47"></span>
+              type(<a href='..\type\ode_callback_error.html'>ode_callback_error</a>),
+            </td>
+<td>intent(out)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>err</strong></td>
+            <td>
+                <p>Callback error status.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-args~51"></span>
               class(*),
             </td>
 <td>intent(in),</td>
@@ -717,7 +1127,7 @@ in and out of the routine.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-this~99"></span>
+              <span class="anchor" id="variable-this~101"></span>
               class(<a href='..\type\ode_integrator.html'>ode_integrator</a>),
             </td>
 <td>intent(in)</td>
@@ -769,7 +1179,7 @@ matrix of a system of first order ODE's.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-x~77"></span>
+              <span class="anchor" id="variable-x~87"></span>
               real(kind=real64),
             </td>
 <td>intent(in)</td>
@@ -784,7 +1194,7 @@ matrix of a system of first order ODE's.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-y~34"></span>
+              <span class="anchor" id="variable-y~45"></span>
               real(kind=real64),
             </td>
 <td>intent(in),</td>
@@ -814,7 +1224,7 @@ matrix of a system of first order ODE's.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-args~31"></span>
+              <span class="anchor" id="variable-args~46"></span>
               class(*),
             </td>
 <td>intent(in),</td>
@@ -826,6 +1236,112 @@ matrix of a system of first order ODE's.</p>
             <td>
                 <p>An optional argument that can be used to pass information
 in and out of the routine.</p>
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+
+      </li>
+    </ul>
+  </div>
+
+              <div class="card">
+    <div class="card-header codesum"><span class="anchor" id="interface-ode_jacobian_aware"></span><h3>abstract interface
+        
+    </h3></div>
+    <ul class="list-group">
+      <li class="list-group-item">
+            <h3>
+    public  subroutine ode_jacobian_aware(x, y, jac, err, args)  
+
+    </h3>
+  <p>Status-aware analytical Jacobian callback.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-x~88"></span>
+              real(kind=real64),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>x</strong></td>
+            <td>
+                <p>Independent variable.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-y~46"></span>
+              real(kind=real64),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>y</strong>(:)</td>
+            <td>
+                <p>Current state.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-jac~13"></span>
+              real(kind=real64),
+            </td>
+<td>intent(out)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>jac</strong>(:,:)</td>
+            <td>
+                <p>Jacobian, undefined if <code>err%error_flag</code> is nonzero.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-err~45"></span>
+              type(<a href='..\type\ode_callback_error.html'>ode_callback_error</a>),
+            </td>
+<td>intent(out)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>err</strong></td>
+            <td>
+                <p>Callback status.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-args~47"></span>
+              class(*),
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>args</strong></td>
+            <td>
+                <p>Optional user-owned callback data.</p>
             </td>
         </tr>
     </tbody>
@@ -862,7 +1378,7 @@ for a system of differential equations.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-x~78"></span>
+              <span class="anchor" id="variable-x~89"></span>
               real(kind=real64),
             </td>
 <td>intent(in)</td>
@@ -877,7 +1393,7 @@ for a system of differential equations.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-y~35"></span>
+              <span class="anchor" id="variable-y~47"></span>
               real(kind=real64),
             </td>
 <td>intent(in),</td>
@@ -892,7 +1408,7 @@ for a system of differential equations.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-m~6"></span>
+              <span class="anchor" id="variable-m~5"></span>
               real(kind=real64),
             </td>
 <td>intent(out),</td>
@@ -907,7 +1423,7 @@ for a system of differential equations.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-args~32"></span>
+              <span class="anchor" id="variable-args~48"></span>
               class(*),
             </td>
 <td>intent(in),</td>
@@ -930,13 +1446,119 @@ in and out of the routine.</p>
   </div>
 
               <div class="card">
+    <div class="card-header codesum"><span class="anchor" id="interface-ode_mass_matrix_aware"></span><h3>abstract interface
+        
+    </h3></div>
+    <ul class="list-group">
+      <li class="list-group-item">
+            <h3>
+    public  subroutine ode_mass_matrix_aware(x, y, m, err, args)  
+
+    </h3>
+  <p>Status-aware dense mass-matrix callback.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-x~90"></span>
+              real(kind=real64),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>x</strong></td>
+            <td>
+                <p>Independent variable.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-y~48"></span>
+              real(kind=real64),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>y</strong>(:)</td>
+            <td>
+                <p>Current state.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-m~6"></span>
+              real(kind=real64),
+            </td>
+<td>intent(out)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>m</strong>(:,:)</td>
+            <td>
+                <p>Dense mass matrix, undefined on callback failure.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-err~46"></span>
+              type(<a href='..\type\ode_callback_error.html'>ode_callback_error</a>),
+            </td>
+<td>intent(out)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>err</strong></td>
+            <td>
+                <p>Callback status.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-args~49"></span>
+              class(*),
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>args</strong></td>
+            <td>
+                <p>Optional user-owned callback data.</p>
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+
+      </li>
+    </ul>
+  </div>
+
+              <div class="card">
     <div class="card-header codesum"><span class="anchor" id="interface-ode_solver"></span><h3>abstract interface
         
     </h3></div>
     <ul class="list-group">
       <li class="list-group-item">
             <h3>
-    public  subroutine ode_solver(this, sys, x, iv, store_iv, args)  
+    public  subroutine ode_solver(this, sys, x, iv, store_iv, err, args)  
 
     </h3>
   <p>Solves the supplied system of ODE's.</p>
@@ -954,7 +1576,7 @@ in and out of the routine.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-this~98"></span>
+              <span class="anchor" id="variable-this~100"></span>
               class(<a href='..\type\ode_integrator.html'>ode_integrator</a>),
             </td>
 <td>intent(inout)</td>
@@ -969,7 +1591,7 @@ in and out of the routine.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-sys~29"></span>
+              <span class="anchor" id="variable-sys~28"></span>
               class(<a href='..\type\ode_container.html'>ode_container</a>),
             </td>
 <td>intent(inout)</td>
@@ -984,7 +1606,7 @@ in and out of the routine.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-x~83"></span>
+              <span class="anchor" id="variable-x~98"></span>
               real(kind=real64),
             </td>
 <td>intent(in),</td>
@@ -1003,7 +1625,7 @@ values.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-iv~2"></span>
+              <span class="anchor" id="variable-iv~4"></span>
               real(kind=real64),
             </td>
 <td>intent(in),</td>
@@ -1018,7 +1640,7 @@ values.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-store_iv~2"></span>
+              <span class="anchor" id="variable-store_iv~4"></span>
               logical,
             </td>
 <td>intent(in),</td>
@@ -1038,7 +1660,24 @@ restart of the integrator is desired.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-args~36"></span>
+              <span class="anchor" id="variable-err~50"></span>
+              type(<a href='..\type\ode_callback_error.html'>ode_callback_error</a>),
+            </td>
+<td>intent(out),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>err</strong></td>
+            <td>
+                <p>Callback failure information. Solvers return immediately on
+any nonzero callback flag, including recoverable failures.
+If omitted, callback failure stops execution. Pass by keyword.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-args~56"></span>
               class(*),
             </td>
 <td>intent(in),</td>
@@ -1086,7 +1725,7 @@ Jacobian matrix of a system of first order ODE's.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-x~80"></span>
+              <span class="anchor" id="variable-x~93"></span>
               real(kind=real64),
             </td>
 <td>intent(in)</td>
@@ -1101,7 +1740,7 @@ Jacobian matrix of a system of first order ODE's.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-y~37"></span>
+              <span class="anchor" id="variable-y~51"></span>
               real(kind=real64),
             </td>
 <td>intent(in),</td>
@@ -1116,7 +1755,7 @@ Jacobian matrix of a system of first order ODE's.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-jac~13"></span>
+              <span class="anchor" id="variable-jac~14"></span>
               type(csr_matrix),
             </td>
 <td>intent(out)</td>
@@ -1131,7 +1770,7 @@ Jacobian matrix of a system of first order ODE's.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-args~34"></span>
+              <span class="anchor" id="variable-args~52"></span>
               class(*),
             </td>
 <td>intent(in),</td>
@@ -1143,6 +1782,112 @@ Jacobian matrix of a system of first order ODE's.</p>
             <td>
                 <p>An optional argument that can be used to pass information
 in and out of the routine.</p>
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+
+      </li>
+    </ul>
+  </div>
+
+              <div class="card">
+    <div class="card-header codesum"><span class="anchor" id="interface-ode_sparse_jacobian_aware"></span><h3>abstract interface
+        
+    </h3></div>
+    <ul class="list-group">
+      <li class="list-group-item">
+            <h3>
+    public  subroutine ode_sparse_jacobian_aware(x, y, jac, err, args)  
+
+    </h3>
+  <p>Status-aware sparse Jacobian callback.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-x~94"></span>
+              real(kind=real64),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>x</strong></td>
+            <td>
+                <p>Independent variable.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-y~52"></span>
+              real(kind=real64),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>y</strong>(:)</td>
+            <td>
+                <p>Current state.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-jac~15"></span>
+              type(csr_matrix),
+            </td>
+<td>intent(out)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>jac</strong></td>
+            <td>
+                <p>Sparse Jacobian, undefined on callback failure.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-err~48"></span>
+              type(<a href='..\type\ode_callback_error.html'>ode_callback_error</a>),
+            </td>
+<td>intent(out)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>err</strong></td>
+            <td>
+                <p>Callback status.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-args~53"></span>
+              class(*),
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>args</strong></td>
+            <td>
+                <p>Optional user-owned callback data.</p>
             </td>
         </tr>
     </tbody>
@@ -1179,7 +1924,7 @@ matrix for a system of differential equations.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-x~81"></span>
+              <span class="anchor" id="variable-x~95"></span>
               real(kind=real64),
             </td>
 <td>intent(in)</td>
@@ -1194,7 +1939,7 @@ matrix for a system of differential equations.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-y~38"></span>
+              <span class="anchor" id="variable-y~53"></span>
               real(kind=real64),
             </td>
 <td>intent(in),</td>
@@ -1224,7 +1969,7 @@ matrix for a system of differential equations.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-args~35"></span>
+              <span class="anchor" id="variable-args~54"></span>
               class(*),
             </td>
 <td>intent(in),</td>
@@ -1236,6 +1981,112 @@ matrix for a system of differential equations.</p>
             <td>
                 <p>An optional argument that can be used to pass information
 in and out of the routine.</p>
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+
+      </li>
+    </ul>
+  </div>
+
+              <div class="card">
+    <div class="card-header codesum"><span class="anchor" id="interface-ode_sparse_mass_matrix_aware"></span><h3>abstract interface
+        
+    </h3></div>
+    <ul class="list-group">
+      <li class="list-group-item">
+            <h3>
+    public  subroutine ode_sparse_mass_matrix_aware(x, y, m, err, args)  
+
+    </h3>
+  <p>Status-aware sparse mass-matrix callback.</p>
+
+  <h4>Arguments</h4>
+      <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Intent</th><th scope="col">Optional</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-x~96"></span>
+              real(kind=real64),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>x</strong></td>
+            <td>
+                <p>Independent variable.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-y~54"></span>
+              real(kind=real64),
+            </td>
+<td>intent(in)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>y</strong>(:)</td>
+            <td>
+                <p>Current state.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-m~8"></span>
+              type(csr_matrix),
+            </td>
+<td>intent(out)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>m</strong></td>
+            <td>
+                <p>Sparse mass matrix, undefined on callback failure.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-err~49"></span>
+              type(<a href='..\type\ode_callback_error.html'>ode_callback_error</a>),
+            </td>
+<td>intent(out)</td>
+              <td></td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>err</strong></td>
+            <td>
+                <p>Callback status.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-args~55"></span>
+              class(*),
+            </td>
+<td>intent(in),</td>
+              <td>optional</td>            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>args</strong></td>
+            <td>
+                <p>Optional user-owned callback data.</p>
             </td>
         </tr>
     </tbody>
@@ -1272,7 +2123,7 @@ of the integration.</p>
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-info~6"></span>
+              <span class="anchor" id="variable-info~7"></span>
               type(<a href='..\type\ode_integration_status.html'>ode_integration_status</a>),
             </td>
 <td>intent(in)</td>
@@ -1299,6 +2150,91 @@ integration status.</p>
 
         <section>
           <h2>Derived Types</h2>
+              <div class="card">
+    <div class="card-header codesum">
+      <span class="anchor" id="type-ode_callback_error"></span>
+      <h3>
+        type, public&nbsp;::&nbsp;
+        <a href='..\type\ode_callback_error.html'>ode_callback_error</a>
+        
+      </h3>
+    </div>
+    <div class="card-body">
+      <p>Provides a container for callback error information.</p>
+
+        <h4>Components</h4>
+          <table class="table table-striped varlist">
+    <thead>
+      <tr>
+        <th scope="col">Type</th>
+<th scope="col">Visibility</th>        <th scope="col">Attributes</th>
+        <th scope="col"></th>
+        <th scope="col">Name</th>
+<th></th><th scope="col">Initial</th>        <th scope="col"></th>
+    </thead>
+    <tbody>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-error_flag"></span>
+              integer,
+            </td>
+              <td>public</td>
+            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>error_flag</strong></td>
+<td> =</td>
+                <td>0</td>
+            <td>
+<p>Zero indicates success; a nonzero value indicates failure and
+the callback's numerical output must not be used.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-recoverable_error"></span>
+              logical,
+            </td>
+              <td>public</td>
+            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>recoverable_error</strong></td>
+<td> =</td>
+                <td>.false.</td>
+            <td>
+<p>Whether the failure may be recoverable. This flag has meaning
+only when error_flag is nonzero.</p>
+            </td>
+        </tr>
+    </tbody>
+  </table>
+
+
+        <h4>Constructor</h4>
+          
+        <table class="table table-striped varlist">
+          <tbody>
+                <tr>
+                  <td>
+                        private
+
+                    pure
+                    function
+                    <strong>oce_init</strong>
+                    (code, recoverable)
+                  </td>
+                  <td><p>Initializes a new <a href="..\type\ode_callback_error.html">ode_callback_error</a> object.</p></td>
+                </tr>
+          </tbody>
+        </table>
+
+
+    </div>
+  </div>
+
               <div class="card">
     <div class="card-header codesum">
       <span class="anchor" id="type-ode_container"></span>
@@ -1337,6 +2273,23 @@ integration status.</p>
                 <td>null()</td>
             <td>
 <p>A pointer to the event function.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-event_function_aware"></span>
+              procedure(<a href='..\interface\ode_event_function_aware.html'>ode_event_function_aware</a>),
+            </td>
+              <td>public,</td>
+            <td>
+              pointer, nopass
+            </td>
+            <td>::</td>
+            <td><strong>event_function_aware</strong></td>
+<td>=&gt; </td>
+                <td>null()</td>
+            <td>
+<p>A status-aware alternative to <code>event_function</code>.</p>
             </td>
         </tr>
         <tr>
@@ -1385,6 +2338,42 @@ differentiation in its absence.</p>
         </tr>
         <tr>
             <td>
+              <span class="anchor" id="variable-fcn_ad_aware"></span>
+              procedure(<a href='..\interface\ode_ad_aware.html'>ode_ad_aware</a>),
+            </td>
+              <td>public,</td>
+            <td>
+              pointer, nopass
+            </td>
+            <td>::</td>
+            <td><strong>fcn_ad_aware</strong></td>
+<td>=&gt; </td>
+                <td>null()</td>
+            <td>
+<p>A pointer to a status-aware version of <code>fcn_ad</code> that may be
+used in lieu of <code>fcn_ad</code>.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-fcn_aware"></span>
+              procedure(<a href='..\interface\ode_aware.html'>ode_aware</a>),
+            </td>
+              <td>public,</td>
+            <td>
+              pointer, nopass
+            </td>
+            <td>::</td>
+            <td><strong>fcn_aware</strong></td>
+<td>=&gt; </td>
+                <td>null()</td>
+            <td>
+<p>A pointer to a status-aware version of <code>fcn</code> that may be used
+in lieu of <code>fcn</code>.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
               <span class="anchor" id="variable-jacobian~2"></span>
               procedure(<a href='..\interface\ode_jacobian.html'>ode_jacobian</a>),
             </td>
@@ -1400,6 +2389,23 @@ differentiation in its absence.</p>
 <p>A pointer to the routine containing the analytical Jacobian.
 Takes precedence over AD and finite differences. If null, the
 selected RHS representation determines the differentiation method.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-jacobian_aware"></span>
+              procedure(<a href='..\interface\ode_jacobian_aware.html'>ode_jacobian_aware</a>),
+            </td>
+              <td>public,</td>
+            <td>
+              pointer, nopass
+            </td>
+            <td>::</td>
+            <td><strong>jacobian_aware</strong></td>
+<td>=&gt; </td>
+                <td>null()</td>
+            <td>
+<p>Status-aware alternative to <code>jacobian</code>.</p>
             </td>
         </tr>
         <tr>
@@ -1423,6 +2429,23 @@ will be assumed.</p>
         </tr>
         <tr>
             <td>
+              <span class="anchor" id="variable-mass_matrix_aware"></span>
+              procedure(<a href='..\interface\ode_mass_matrix_aware.html'>ode_mass_matrix_aware</a>),
+            </td>
+              <td>public,</td>
+            <td>
+              pointer, nopass
+            </td>
+            <td>::</td>
+            <td><strong>mass_matrix_aware</strong></td>
+<td>=&gt; </td>
+                <td>null()</td>
+            <td>
+<p>Status-aware alternative to <code>mass_matrix</code>.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
               <span class="anchor" id="variable-sparse_jacobian"></span>
               procedure(<a href='..\interface\ode_sparse_jacobian.html'>ode_sparse_jacobian</a>),
             </td>
@@ -1440,6 +2463,23 @@ will be assumed.</p>
         </tr>
         <tr>
             <td>
+              <span class="anchor" id="variable-sparse_jacobian_aware"></span>
+              procedure(<a href='..\interface\ode_sparse_jacobian_aware.html'>ode_sparse_jacobian_aware</a>),
+            </td>
+              <td>public,</td>
+            <td>
+              pointer, nopass
+            </td>
+            <td>::</td>
+            <td><strong>sparse_jacobian_aware</strong></td>
+<td>=&gt; </td>
+                <td>null()</td>
+            <td>
+<p>Status-aware alternative to <code>sparse_jacobian</code>.</p>
+            </td>
+        </tr>
+        <tr>
+            <td>
               <span class="anchor" id="variable-sparse_mass_matrix"></span>
               procedure(<a href='..\interface\ode_sparse_mass_matrix.html'>ode_sparse_mass_matrix</a>),
             </td>
@@ -1453,6 +2493,23 @@ will be assumed.</p>
                 <td>null()</td>
             <td>
 
+            </td>
+        </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-sparse_mass_matrix_aware"></span>
+              procedure(<a href='..\interface\ode_sparse_mass_matrix_aware.html'>ode_sparse_mass_matrix_aware</a>),
+            </td>
+              <td>public,</td>
+            <td>
+              pointer, nopass
+            </td>
+            <td>::</td>
+            <td><strong>sparse_mass_matrix_aware</strong></td>
+<td>=&gt; </td>
+                <td>null()</td>
+            <td>
+<p>Status-aware alternative to <code>sparse_mass_matrix</code>.</p>
             </td>
         </tr>
         <tr>
@@ -1491,12 +2548,12 @@ This routine will only be called on successful steps.</p>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='..\type\ode_container.html#boundprocedure-compute_mass_matrix'>compute_mass_matrix</a></strong> => oc_eval_mass_matrix</td>
+  <strong><a href='..\type\ode_container.html#boundprocedure-compute_mass_matrix~2'>compute_mass_matrix</a></strong> => oc_eval_mass_matrix</td>
                   <td></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='..\type\ode_container.html#boundprocedure-compute_rhs'>compute_rhs</a></strong> => oc_eval_rhs</td>
+  <strong><a href='..\type\ode_container.html#boundprocedure-compute_rhs~2'>compute_rhs</a></strong> => oc_eval_rhs</td>
                   <td></td>
               </tr>
               <tr>
@@ -1506,12 +2563,17 @@ This routine will only be called on successful steps.</p>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='..\type\ode_container.html#boundprocedure-compute_sparse_mass_matrix'>compute_sparse_mass_matrix</a></strong> => oc_eval_sparse_mass_matrix</td>
+  <strong><a href='..\type\ode_container.html#boundprocedure-compute_sparse_mass_matrix~2'>compute_sparse_mass_matrix</a></strong> => oc_eval_sparse_mass_matrix</td>
                   <td></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
   <strong><a href='..\type\ode_container.html#boundprocedure-compute_time_derivative'>compute_time_derivative</a></strong> => oc_time_derivative</td>
+                  <td></td>
+              </tr>
+              <tr>
+                <td>  procedure, public ::
+  <strong><a href='..\type\ode_container.html#boundprocedure-evaluate_event_function'>evaluate_event_function</a></strong> => oc_eval_event_fcn</td>
                   <td></td>
               </tr>
               <tr>
@@ -1531,7 +2593,7 @@ This routine will only be called on successful steps.</p>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='..\type\ode_container.html#boundprocedure-get_is_ode_defined'>get_is_ode_defined</a></strong> => oc_get_is_ode_defined</td>
+  <strong><a href='..\type\ode_container.html#boundprocedure-get_is_ode_defined~2'>get_is_ode_defined</a></strong> => oc_get_is_ode_defined</td>
                   <td></td>
               </tr>
               <tr>
@@ -1551,7 +2613,7 @@ This routine will only be called on successful steps.</p>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='..\type\ode_container.html#boundprocedure-has_mass_matrix'>has_mass_matrix</a></strong> => oc_has_mass_matrix</td>
+  <strong><a href='..\type\ode_container.html#boundprocedure-has_mass_matrix~2'>has_mass_matrix</a></strong> => oc_has_mass_matrix</td>
                   <td></td>
               </tr>
               <tr>
@@ -1561,7 +2623,7 @@ This routine will only be called on successful steps.</p>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='..\type\ode_container.html#boundprocedure-has_sparse_mass_matrix'>has_sparse_mass_matrix</a></strong> => oc_has_sparse_mass_matrix</td>
+  <strong><a href='..\type\ode_container.html#boundprocedure-has_sparse_mass_matrix~2'>has_sparse_mass_matrix</a></strong> => oc_has_sparse_mass_matrix</td>
                   <td></td>
               </tr>
               <tr>
@@ -1644,9 +2706,9 @@ This routine will only be called on successful steps.</p>
         <table class="table table-striped varlist">
           <tbody>
               <tr>
-                <td>  procedure, public ::
-  <strong><a href='..\type\ode_event_solver.html#boundprocedure-find_event'>find_event</a></strong> => oes_find_event</td>
-                  <td><p>Attempts to find any events within a specified bracket.</p></td>
+                <td>  generic, public ::
+  <strong><a href='..\type\ode_event_solver.html#boundprocedure-find_event'>find_event</a></strong> => oes_find_event, oes_find_event_legacy</td>
+                  <td><p>Finds events using a container or a legacy event callback.</p></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
@@ -1804,7 +2866,7 @@ specified bracket.</p></td>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-h~32"></span>
+              <span class="anchor" id="variable-h~24"></span>
               real(kind=real64),
             </td>
               <td>public</td>
@@ -1839,7 +2901,7 @@ order methods such as Adams or BDF.</p>
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-x~74"></span>
+              <span class="anchor" id="variable-x~82"></span>
               real(kind=real64),
             </td>
               <td>public</td>
@@ -1918,7 +2980,7 @@ order methods such as Adams or BDF.</p>
                 <td></td>
             <td>
 <p>The ODE event solver.  Enable event detection by defining the
-event_function in the <a href="..\type\ode_container.html">ode_container</a> object.</p>
+event_function or event_function_aware in the <a href="..\type\ode_container.html">ode_container</a> object.</p>
             </td>
         </tr>
     </tbody>
@@ -1958,7 +3020,7 @@ buffer.</p></td>
               </tr>
               <tr>
                 <td>  procedure, public ::
-  <strong><a href='..\type\ode_integrator.html#boundprocedure-estimate_next_step_size'>estimate_next_step_size</a></strong> => oi_next_step</td>
+  <strong><a href='..\type\ode_integrator.html#boundprocedure-estimate_next_step_size~2'>estimate_next_step_size</a></strong> => oi_next_step</td>
                   <td><p>Estimates the next step size.</p></td>
               </tr>
               <tr>
@@ -2004,7 +3066,7 @@ the final value in the integration range.</p></td>
               </tr>
               <tr>
                 <td>  procedure(<a href='..\interface\ode_integer_inquiry.html'>ode_integer_inquiry</a>), public, deferred, pass ::
-  <strong><a href='..\type\ode_integrator.html#boundprocedure-get_order~5'>get_order</a></strong></td>
+  <strong><a href='..\type\ode_integrator.html#boundprocedure-get_order~7'>get_order</a></strong></td>
                   <td><p>Returns the order of the integrator.</p></td>
               </tr>
               <tr>
@@ -2120,7 +3182,7 @@ the final value in the integration range.</p></td>
               </tr>
               <tr>
                 <td>  procedure(<a href='..\interface\ode_solver.html'>ode_solver</a>), public, deferred, pass ::
-  <strong><a href='..\type\ode_integrator.html#boundprocedure-solve~4'>solve</a></strong></td>
+  <strong><a href='..\type\ode_integrator.html#boundprocedure-solve~6'>solve</a></strong></td>
                   <td><p>Solves the supplied system of ODE's.</p></td>
               </tr>
           </tbody>
@@ -2153,7 +3215,7 @@ the final value in the integration range.</p></td>
             <p class="text-end">
               Documentation generated by
               <a href="https://github.com/Fortran-FOSS-Programmers/ford">FORD</a>
- on 2026-12-01 12:24 -0600             </p>
+ on 2026-12-11 14:00 -0600             </p>
           </div>
         </div>
         <br>

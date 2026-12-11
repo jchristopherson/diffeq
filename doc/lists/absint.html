@@ -129,6 +129,12 @@ seeks to locate roots for each equation.</p></td>
                  <td><p>Evaluates algebraic constraint residuals <script type="math/tex">g(x,y)</script>.</p><a href="../interface/dae_algebraic_constraints.html" class="pull-right"><emph>Read more&hellip;</emph></a></td>
                </tr>
 			   <tr>
+                 <td><a href='..\interface\dae_algebraic_constraints_aware.html'>dae_algebraic_constraints_aware</a></td>
+                 <td><a href='..\module\diffeq_index_reduction.html'>diffeq_index_reduction</a></td>
+                 <td><p>Status-aware constraint residual callback. Nonzero residuals
+are valid values and do not by themselves indicate failure.</p></td>
+               </tr>
+			   <tr>
                  <td><a href='..\interface\dae_constraint_curvature.html'>dae_constraint_curvature</a></td>
                  <td><a href='..\module\diffeq_index_reduction.html'>diffeq_index_reduction</a></td>
                  <td><p>Evaluates <script type="math/tex">DG(q)[\mathrm{direction}]v</script>, without including
@@ -137,6 +143,11 @@ seeks to locate roots for each equation.</p></td>
 Assign every output element. For linear constraints return
 zeros. The callback must support off-manifold coordinates and
 arbitrary directions used during nonlinear/Jacobian evaluation.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='..\interface\dae_constraint_curvature_aware.html'>dae_constraint_curvature_aware</a></td>
+                 <td><a href='..\module\diffeq_index_reduction.html'>diffeq_index_reduction</a></td>
+                 <td><p>Status-aware constraint curvature callback.</p></td>
                </tr>
 			   <tr>
                  <td><a href='..\interface\ode.html'>ode</a></td>
@@ -152,6 +163,19 @@ ODE's to integrate leveraging automatic differentiation for
 Jacobian evaluations, where appropriate.</p></td>
                </tr>
 			   <tr>
+                 <td><a href='..\interface\ode_ad_aware.html'>ode_ad_aware</a></td>
+                 <td><a href='..\module\diffeq_base.html'>diffeq_base</a></td>
+                 <td><p>An interface to a status-aware routine containing a system of 
+first order ODE's to integrate leveraging automatic 
+differentiation for Jacobian evaluations, where appropriate.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='..\interface\ode_aware.html'>ode_aware</a></td>
+                 <td><a href='..\module\diffeq_base.html'>diffeq_base</a></td>
+                 <td><p>An interface to a status-aware routine containing a system of
+first order ODE's to integrate.</p></td>
+               </tr>
+			   <tr>
                  <td><a href='..\interface\ode_dense_output.html'>ode_dense_output</a></td>
                  <td><a href='..\module\diffeq_base.html'>diffeq_base</a></td>
                  <td></td>
@@ -160,6 +184,12 @@ Jacobian evaluations, where appropriate.</p></td>
                  <td><a href='..\interface\ode_event_function.html'>ode_event_function</a></td>
                  <td><a href='..\module\diffeq_base.html'>diffeq_base</a></td>
                  <td><p>A callback routine for evaluating event status.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='..\interface\ode_event_function_aware.html'>ode_event_function_aware</a></td>
+                 <td><a href='..\module\diffeq_base.html'>diffeq_base</a></td>
+                 <td><p>A status-aware implementation of <code>ode_event_function</code>.
+When <code>err%error_flag</code> is nonzero, the event values are undefined.</p></td>
                </tr>
 			   <tr>
                  <td><a href='..\interface\ode_integer_inquiry.html'>ode_integer_inquiry</a></td>
@@ -173,10 +203,20 @@ Jacobian evaluations, where appropriate.</p></td>
 matrix of a system of first order ODE's.</p></td>
                </tr>
 			   <tr>
+                 <td><a href='..\interface\ode_jacobian_aware.html'>ode_jacobian_aware</a></td>
+                 <td><a href='..\module\diffeq_base.html'>diffeq_base</a></td>
+                 <td><p>Status-aware analytical Jacobian callback.</p></td>
+               </tr>
+			   <tr>
                  <td><a href='..\interface\ode_mass_matrix.html'>ode_mass_matrix</a></td>
                  <td><a href='..\module\diffeq_base.html'>diffeq_base</a></td>
                  <td><p>An interface to a routine capable of computing a mass matrix
 for a system of differential equations.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='..\interface\ode_mass_matrix_aware.html'>ode_mass_matrix_aware</a></td>
+                 <td><a href='..\module\diffeq_base.html'>diffeq_base</a></td>
+                 <td><p>Status-aware dense mass-matrix callback.</p></td>
                </tr>
 			   <tr>
                  <td><a href='..\interface\ode_solver.html'>ode_solver</a></td>
@@ -190,10 +230,20 @@ for a system of differential equations.</p></td>
 Jacobian matrix of a system of first order ODE's.</p></td>
                </tr>
 			   <tr>
+                 <td><a href='..\interface\ode_sparse_jacobian_aware.html'>ode_sparse_jacobian_aware</a></td>
+                 <td><a href='..\module\diffeq_base.html'>diffeq_base</a></td>
+                 <td><p>Status-aware sparse Jacobian callback.</p></td>
+               </tr>
+			   <tr>
                  <td><a href='..\interface\ode_sparse_mass_matrix.html'>ode_sparse_mass_matrix</a></td>
                  <td><a href='..\module\diffeq_base.html'>diffeq_base</a></td>
                  <td><p>An interface to a routine capable of computing a sparse mass
 matrix for a system of differential equations.</p></td>
+               </tr>
+			   <tr>
+                 <td><a href='..\interface\ode_sparse_mass_matrix_aware.html'>ode_sparse_mass_matrix_aware</a></td>
+                 <td><a href='..\module\diffeq_base.html'>diffeq_base</a></td>
+                 <td><p>Status-aware sparse mass-matrix callback.</p></td>
                </tr>
 			   <tr>
                  <td><a href='..\interface\ode_status.html'>ode_status</a></td>
@@ -219,7 +269,7 @@ of the integration.</p></td>
             <p class="text-end">
               Documentation generated by
               <a href="https://github.com/Fortran-FOSS-Programmers/ford">FORD</a>
- on 2026-12-01 12:24 -0600             </p>
+ on 2026-12-11 14:00 -0600             </p>
           </div>
         </div>
         <br>
