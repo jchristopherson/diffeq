@@ -32,9 +32,13 @@ module diffeq_base
     implicit none
     private
     public :: ode
+    public :: ode_aware
     public :: ode_ad
+    public :: ode_ad_aware
     public :: ode_jacobian
+    public :: ode_jacobian_aware
     public :: ode_mass_matrix
+    public :: ode_mass_matrix_aware
     public :: ode_container
     public :: ode_integrator
     public :: ode_solver
@@ -46,7 +50,10 @@ module diffeq_base
     public :: ode_status
     public :: ode_integration_status
     public :: ode_sparse_jacobian
+    public :: ode_sparse_jacobian_aware
     public :: ode_sparse_mass_matrix
+    public :: ode_sparse_mass_matrix_aware
+    public :: ode_callback_error
     
 ! ------------------------------------------------------------------------------
     type ode_integration_status
@@ -66,6 +73,20 @@ module diffeq_base
         module procedure :: ois_init
     end interface
 
+    type ode_callback_error
+        !! Provides a container for callback error information.
+        integer :: error_flag = 0
+            !! Zero indicates success; a nonzero value indicates failure and
+            !! the callback's numerical output must not be used.
+        logical :: recoverable_error = .false.
+            !! Whether the failure may be recoverable. This flag has meaning
+            !! only when error_flag is nonzero.
+    end type
+
+    interface ode_callback_error
+        module procedure :: oce_init
+    end interface
+
     abstract interface
         subroutine ode(x, y, dydx, args)
             !! An interface to a routine containing a system of first order
@@ -78,6 +99,25 @@ module diffeq_base
             real(real64), intent(out), dimension(:) :: dydx
                 !! An N-element array where the derivative values will be
                 !! written.
+            class(*), intent(in), optional :: args
+                !! An optional argument that can be used to pass information
+                !! in and out of the routine.
+        end subroutine
+
+        subroutine ode_aware(x, y, dydx, err, args)
+            !! An interface to a status-aware routine containing a system of
+            !! first order ODE's to integrate.
+            use iso_fortran_env, only : real64
+            import ode_callback_error
+            real(real64), intent(in) :: x
+                !! The current value of the independent variable.
+            real(real64), intent(in), dimension(:) :: y
+                !! An N-element array containing the current state vector.
+            real(real64), intent(out), dimension(:) :: dydx
+                !! An N-element array where the derivative values will be
+                !! written.
+            type(ode_callback_error), intent(out) :: err
+                !! A means of passing error information to the solver.
             class(*), intent(in), optional :: args
                 !! An optional argument that can be used to pass information
                 !! in and out of the routine.
@@ -103,6 +143,29 @@ module diffeq_base
                 !! callback must be thread-safe when the thread count exceeds one.
         end subroutine
 
+        subroutine ode_ad_aware(x, y, dydx, err, args)
+            !! An interface to a status-aware routine containing a system of 
+            !! first order ODE's to integrate leveraging automatic 
+            !! differentiation for Jacobian evaluations, where appropriate.
+            use autodiff, only : dual
+            import ode_callback_error
+            type(dual), intent(in) :: x
+                !! The current value of the independent variable.
+            type(dual), intent(in), dimension(:) :: y
+                !! An N-element array containing the current state vector.
+            type(dual), intent(out), dimension(:) :: dydx
+                !! An N-element array where the derivative values will be
+                !! written. Assign both components of every element, using AD
+                !! expressions or constant assignment rather than setting x alone.
+            type(ode_callback_error), intent(out) :: err
+                !! A means of passing error information to the solver.
+            class(*), intent(in), optional :: args
+                !! An optional argument that can be used to pass information
+                !! into the routine. Repeated evaluations at the same values
+                !! must describe the same function, regardless of seeds. The
+                !! callback must be thread-safe when the thread count exceeds one.
+        end subroutine
+
         subroutine ode_jacobian(x, y, jac, args)
             !! An interface to a routine capable of computing the Jacobian
             !! matrix of a system of first order ODE's.
@@ -118,6 +181,17 @@ module diffeq_base
                 !! in and out of the routine.
         end subroutine
 
+        subroutine ode_jacobian_aware(x, y, jac, err, args)
+            !! Status-aware analytical Jacobian callback.
+            use iso_fortran_env, only : real64
+            import ode_callback_error
+            real(real64), intent(in) :: x
+            real(real64), intent(in) :: y(:)
+            real(real64), intent(out) :: jac(:,:)
+            type(ode_callback_error), intent(out) :: err
+            class(*), intent(in), optional :: args
+        end subroutine
+
         subroutine ode_mass_matrix(x, y, m, args)
             !! An interface to a routine capable of computing a mass matrix
             !! for a system of differential equations.
@@ -131,6 +205,17 @@ module diffeq_base
             class(*), intent(in), optional :: args
                 !! An optional argument that can be used to pass information
                 !! in and out of the routine.
+        end subroutine
+
+        subroutine ode_mass_matrix_aware(x, y, m, err, args)
+            !! Status-aware dense mass-matrix callback.
+            use iso_fortran_env, only : real64
+            import ode_callback_error
+            real(real64), intent(in) :: x
+            real(real64), intent(in) :: y(:)
+            real(real64), intent(out) :: m(:,:)
+            type(ode_callback_error), intent(out) :: err
+            class(*), intent(in), optional :: args
         end subroutine
 
         subroutine ode_event_function(x, y, f, args)
@@ -175,6 +260,18 @@ module diffeq_base
                 !! in and out of the routine.
         end subroutine
 
+        subroutine ode_sparse_jacobian_aware(x, y, jac, err, args)
+            !! Status-aware sparse Jacobian callback.
+            use iso_fortran_env, only : real64
+            use linalg, only : csr_matrix
+            import ode_callback_error
+            real(real64), intent(in) :: x
+            real(real64), intent(in) :: y(:)
+            type(csr_matrix), intent(out) :: jac
+            type(ode_callback_error), intent(out) :: err
+            class(*), intent(in), optional :: args
+        end subroutine
+
         subroutine ode_sparse_mass_matrix(x, y, m, args)
             !! An interface to a routine capable of computing a sparse mass
             !! matrix for a system of differential equations.
@@ -189,6 +286,18 @@ module diffeq_base
             class(*), intent(in), optional :: args
                 !! An optional argument that can be used to pass information
                 !! in and out of the routine.
+        end subroutine
+
+        subroutine ode_sparse_mass_matrix_aware(x, y, m, err, args)
+            !! Status-aware sparse mass-matrix callback.
+            use iso_fortran_env, only : real64
+            use linalg, only : csr_matrix
+            import ode_callback_error
+            real(real64), intent(in) :: x
+            real(real64), intent(in) :: y(:)
+            type(csr_matrix), intent(out) :: m
+            type(ode_callback_error), intent(out) :: err
+            class(*), intent(in), optional :: args
         end subroutine
     end interface
 
@@ -535,6 +644,24 @@ pure function ois_init(x, h, e, order) result(rst)
     rst%h = h
     rst%e = e
     rst%order = order
+end function
+
+! ******************************************************************************
+! ODE_CALLBACK_ERROR ROUTINES
+! ------------------------------------------------------------------------------
+pure function oce_init(code, recoverable) result(rst)
+    !! Initializes a new [[ode_callback_error]] object.
+    integer, intent(in), optional :: code
+        !! The error code.  The default is 0 indicating no error.
+    logical, intent(in), optional :: recoverable
+        !! True if the error is recoverable; else, false.  The default is false.
+    type(ode_callback_error) :: rst
+
+    rst%error_flag = 0
+    if (present(code)) rst%error_flag = code
+
+    rst%recoverable_error = .false.
+    if (present(recoverable)) rst%recoverable_error = recoverable
 end function
 
 ! ******************************************************************************
