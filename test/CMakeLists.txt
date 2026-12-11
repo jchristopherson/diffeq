@@ -41,6 +41,11 @@ add_executable(diffeq_ad_integration_tests diffeq_ad_integration_tests.f90)
 target_link_libraries(diffeq_ad_integration_tests diffeq)
 add_test(NAME diffeq_ad_integration_tests COMMAND $<TARGET_FILE:diffeq_ad_integration_tests> serial)
 add_test(NAME diffeq_ad_parallel_tests COMMAND $<TARGET_FILE:diffeq_ad_integration_tests> parallel)
+add_executable(diffeq_callback_status_tests diffeq_callback_status_tests.f90)
+target_link_libraries(diffeq_callback_status_tests diffeq)
+add_test(NAME diffeq_callback_status_tests COMMAND $<TARGET_FILE:diffeq_callback_status_tests>)
+add_test(NAME diffeq_callback_status_omitted COMMAND $<TARGET_FILE:diffeq_callback_status_tests> omitted)
+set_tests_properties(diffeq_callback_status_omitted PROPERTIES WILL_FAIL TRUE)
 foreach(error_case both_rhs both_jacobian both_solve both_inquiry both_time
     rhs_size jacobian_size time_size missing_rhs ggl_ad ggl_ad_jacobian
     zero_threads negative_threads)

@@ -183,6 +183,7 @@ subroutine ggl_pendulum_curvature(x, q, direction, v, curvature, args)
 end subroutine
 
 function test_ggl_container() result(rst)
+    type(ode_callback_error) :: callback_err
     logical :: rst
     type(ggl_container) :: mdl
     type(cartesian_pendulum_properties) :: args
@@ -214,7 +215,8 @@ function test_ggl_container() result(rst)
     rst = rst .and. mass(3,3) == args%mass .and. mass(4,4) == args%mass
     rst = rst .and. abs(state(5) - args%mass * 0.25d0 / &
         (2.0d0 * args%length**2)) < 1.0d-12
-    call mdl%compute_rhs(0.0d0, state, rhs, args)
+    call mdl%compute_rhs(0.0d0, state, rhs, err=callback_err, args=args)
+    if (callback_err%error_flag /= 0) error stop callback_err%error_flag
     rst = rst .and. maxval(abs(rhs(5:6))) < 1.0d-12
     rst = rst .and. all(state(1:4) == [args%length, 0.0d0, 0.0d0, 0.5d0])
     call mdl%compute_jacobian(0.0d0, state, jac, args)
@@ -229,6 +231,7 @@ function test_ggl_container() result(rst)
 end function
 
 function check_ggl_solver(integrator) result(rst)
+    type(ode_callback_error) :: callback_err
     class(ode_integrator), intent(inout) :: integrator
     logical :: rst
     type(ggl_container) :: mdl
@@ -267,7 +270,8 @@ function check_ggl_solver(integrator) result(rst)
         initial_position = dot_product(state(1:2), state(1:2)) - args%length**2
         initial_velocity = 2.0d0 * dot_product(state(1:2), state(3:4))
         call mdl%initialize_multipliers(times(1), state, args)
-        call mdl%compute_rhs(times(1), state, rhs, args)
+        call mdl%compute_rhs(times(1), state, rhs, err=callback_err, args=args)
+        if (callback_err%error_flag /= 0) error stop callback_err%error_flag
         rst = rst .and. maxval(abs(rhs(5:6))) < 1.0d-12
         call integrator%clear_buffer()
         call integrator%solve(mdl, times, state, args=args)
@@ -304,11 +308,13 @@ function test_has_sparse_jacobian(this) result(rst)
     rst = .true.
 end function
 
-subroutine test_compute_sparse_jacobian(this, x, y, jac, args)
+subroutine test_compute_sparse_jacobian(this, x, y, jac, args, err)
     class(sparse_ggl_test_model), intent(inout) :: this
     real(real64), intent(in) :: x, y(:)
     type(csr_matrix), intent(out) :: jac
     class(*), intent(in), optional :: args
+    type(ode_callback_error), intent(out), optional :: err
+    type(ode_callback_error) :: status
     real(real64) :: perturbed(size(y)), plus(size(y)), minus(size(y)), dense(size(y),size(y)), h
     integer :: column
 
@@ -317,9 +323,23 @@ subroutine test_compute_sparse_jacobian(this, x, y, jac, args)
         h = 1.0d-5 * max(1.0d0, abs(y(column)))
         perturbed = y
         perturbed(column) = y(column) + h
-        call this%compute_rhs(x, perturbed, plus, args)
+        call this%compute_rhs(x, perturbed, plus, err=status, args=args)
+        if (status%error_flag /= 0) then
+            if (present(err)) then
+                err = status
+                return
+            end if
+            error stop status%error_flag
+        end if
         perturbed(column) = y(column) - h
-        call this%compute_rhs(x, perturbed, minus, args)
+        call this%compute_rhs(x, perturbed, minus, err=status, args=args)
+        if (status%error_flag /= 0) then
+            if (present(err)) then
+                err = status
+                return
+            end if
+            error stop status%error_flag
+        end if
         dense(:,column) = (plus - minus) / (2.0d0 * h)
     end do
     jac = dense_to_csr(dense)
@@ -401,6 +421,7 @@ subroutine ggl_three_sparse_mass(x, q, mass, args)
 end subroutine
 
 function test_ggl_sparse_multiple_constraints() result(rst)
+    type(ode_callback_error) :: callback_err
     logical :: rst
     type(ggl_container) :: dense_model, sparse_model
     real(real64) :: dense_state(10), sparse_state(10), dense_rhs(10), sparse_rhs(10)
@@ -419,8 +440,10 @@ function test_ggl_sparse_multiple_constraints() result(rst)
     sparse_state = dense_state
     call dense_model%initialize_multipliers(0.0d0, dense_state)
     call sparse_model%initialize_multipliers(0.0d0, sparse_state)
-    call dense_model%compute_rhs(0.0d0, dense_state, dense_rhs)
-    call sparse_model%compute_rhs(0.0d0, sparse_state, sparse_rhs)
+    call dense_model%compute_rhs(0.0d0, dense_state, dense_rhs, err=callback_err)
+    if (callback_err%error_flag /= 0) error stop callback_err%error_flag
+    call sparse_model%compute_rhs(0.0d0, sparse_state, sparse_rhs, err=callback_err)
+    if (callback_err%error_flag /= 0) error stop callback_err%error_flag
     rst = maxval(abs(sparse_state - dense_state)) < 1.0d-10
     rst = rst .and. maxval(abs(sparse_rhs - dense_rhs)) < 1.0d-10
     rst = rst .and. maxval(abs(sparse_rhs(7:10))) < 1.0d-10
@@ -428,6 +451,7 @@ function test_ggl_sparse_multiple_constraints() result(rst)
 end function
 
 function test_ggl_workspace_reuse() result(rst)
+    type(ode_callback_error) :: callback_err
     logical :: rst
     type(ggl_container) :: model
     type(cartesian_pendulum_properties) :: args
@@ -453,7 +477,8 @@ function test_ggl_workspace_reuse() result(rst)
             call model%compute_jacobian(0.0d0, state, jac_parallel, args)
             rst = rst .and. maxval(abs(jac_serial - jac_parallel)) < 1.0d-9
         end do
-        call model%compute_rhs(0.0d0, state, rhs, args)
+        call model%compute_rhs(0.0d0, state, rhs, err=callback_err, args=args)
+        if (callback_err%error_flag /= 0) error stop callback_err%error_flag
         rst = rst .and. maxval(abs(rhs(5:6))) < 1.0d-10
         nullify(model%sparse_mass_matrix)
     end do
@@ -467,18 +492,21 @@ function test_ggl_workspace_reuse() result(rst)
     state3 = [0.1d0, -0.2d0, 1.0d0, 0.3d0, -0.1d0, 0.2d0, &
         0.0d0, 0.0d0, 0.0d0, 0.0d0]
     call model%initialize_multipliers(0.0d0, state3)
-    call model%compute_rhs(0.0d0, state3, rhs3)
+    call model%compute_rhs(0.0d0, state3, rhs3, err=callback_err)
+    if (callback_err%error_flag /= 0) error stop callback_err%error_flag
     rst = rst .and. maxval(abs(rhs3(7:10))) < 1.0d-10
     call configure_ggl_test_model(model)
     nullify(model%sparse_mass_matrix)
     state = [1.5d0, 0.0d0, 0.0d0, 0.2d0, 0.0d0, 0.0d0]
     call model%initialize_multipliers(0.0d0, state, args)
-    call model%compute_rhs(0.0d0, state, rhs, args)
+    call model%compute_rhs(0.0d0, state, rhs, err=callback_err, args=args)
+    if (callback_err%error_flag /= 0) error stop callback_err%error_flag
     rst = rst .and. maxval(abs(rhs(5:6))) < 1.0d-10
     if (.not.rst) print *, "TEST FAILED: test_ggl_workspace_reuse"
 end function
 
 function test_ggl_sparse_bdf() result(rst)
+    type(ode_callback_error) :: callback_err
     logical :: rst
     type(ggl_container) :: dense_model
     type(sparse_ggl_test_model) :: sparse_model
@@ -519,8 +547,10 @@ function test_ggl_sparse_bdf() result(rst)
         call dense_model%initialize_multipliers(times(1), dense_state, args)
         call sparse_model%initialize_multipliers(times(1), sparse_state, args)
         rst = rst .and. maxval(abs(sparse_state - dense_state)) < 1.0d-10
-        call dense_model%compute_rhs(times(1), dense_state, dense_rhs, args)
-        call sparse_model%compute_rhs(times(1), sparse_state, sparse_rhs, args)
+        call dense_model%compute_rhs(times(1), dense_state, dense_rhs, err=callback_err, args=args)
+        if (callback_err%error_flag /= 0) error stop callback_err%error_flag
+        call sparse_model%compute_rhs(times(1), sparse_state, sparse_rhs, err=callback_err, args=args)
+        if (callback_err%error_flag /= 0) error stop callback_err%error_flag
         rst = rst .and. maxval(abs(sparse_rhs - dense_rhs)) < 1.0d-10
         call dense_solver%clear_buffer()
         call sparse_solver%clear_buffer()
@@ -552,12 +582,13 @@ function dispatch_has_mass_matrix(this) result(rst)
     rst = this%mass_enabled
 end function
 
-subroutine dispatch_mass_matrix(this, x, y, m, args)
+subroutine dispatch_mass_matrix(this, x, y, m, args, err)
     class(mass_dispatch_model), intent(inout) :: this
     real(real64), intent(in) :: x
     real(real64), intent(in), dimension(:) :: y
     real(real64), intent(out), dimension(:,:) :: m
     class(*), intent(in), optional :: args
+    type(ode_callback_error), intent(out), optional :: err
 
     if (.not.this%mass_enabled) error stop "ODE path evaluated a mass matrix"
     this%mass_calls = this%mass_calls + 1

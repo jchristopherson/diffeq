@@ -36,6 +36,7 @@ program diffeq_ad_integration_tests
     end if
     call omp_set_dynamic(.false.)
     do ad_threads = first_threads, last_threads
+        call test_aware_jacobian()
         call test_container()
         call test_solvers()
         call test_dae()
@@ -43,6 +44,67 @@ program diffeq_ad_integration_tests
     print *, "AD integration tests passed."
 
 contains
+
+    subroutine test_aware_jacobian()
+        !! Check status propagation through serial and parallel Jacobian paths.
+        type(ode_container) :: model
+        type(ode_callback_error) :: status
+        real(real64) :: jac(2,2)
+        integer :: fail
+
+        call model%set_thread_count(ad_threads)
+        model%fcn_aware => aware_real_rhs
+        fail = 0
+        call model%compute_jacobian(0.0d0, [1.0d0, 2.0d0], jac, args=fail, err=status)
+        call check(status%error_flag == 0, "aware finite-difference status")
+        call check(abs(jac(1,1) - 2.0d0) < 1.0d-5, "aware finite-difference value")
+        fail = 1
+        call model%compute_jacobian(0.0d0, [1.0d0, 2.0d0], jac, args=fail, err=status)
+        call check(status%error_flag == 42 .and. status%recoverable_error, "aware finite-difference failure")
+
+        nullify(model%fcn_aware)
+        model%fcn_ad_aware => aware_ad_rhs
+        fail = 0
+        call model%compute_jacobian(0.0d0, [1.0d0, 2.0d0], jac, args=fail, err=status)
+        call check(status%error_flag == 0 .and. jac(1,1) == 2.0d0, "aware AD Jacobian")
+        fail = 1
+        call model%compute_jacobian(0.0d0, [1.0d0, 2.0d0], jac, args=fail, err=status)
+        call check(status%error_flag == 43 .and. status%recoverable_error, "aware AD failure")
+    end subroutine
+
+    subroutine aware_real_rhs(x, y, f, status, args)
+        !! Fail only at the first finite-difference perturbation when requested.
+        real(real64), intent(in) :: x, y(:)
+        real(real64), intent(out) :: f(:)
+        type(ode_callback_error), intent(out) :: status
+        class(*), intent(in), optional :: args
+        status = ode_callback_error()
+        select type (args)
+        type is (integer)
+            if (args == 1 .and. y(1) > 1.0d0) then
+                status = ode_callback_error(42, .true.)
+                return
+            end if
+        end select
+        f = 2.0d0 * y
+    end subroutine
+
+    subroutine aware_ad_rhs(x, y, f, status, args)
+        !! Exercise status-aware AD without reading failed callback output.
+        type(dual), intent(in) :: x, y(:)
+        type(dual), intent(out) :: f(:)
+        type(ode_callback_error), intent(out) :: status
+        class(*), intent(in), optional :: args
+        status = ode_callback_error()
+        select type (args)
+        type is (integer)
+            if (args == 1) then
+                status = ode_callback_error(43, .true.)
+                return
+            end if
+        end select
+        f = 2.0d0 * y
+    end subroutine
 
     subroutine check(condition, label)
         !! Fail with the expectation that was not met.
@@ -108,6 +170,7 @@ contains
 
     subroutine test_container()
         !! Verify dispatch, analytic precedence, seed reset, and workspace resizing.
+        type(ode_callback_error) :: callback_err
         type(ode_container) :: model
         type(callback_counts) :: counts
         real(real64), allocatable :: y(:), f(:), dt(:), jac(:,:), exact(:,:)
@@ -129,7 +192,8 @@ contains
             y = [(0.2d0 * i, i = 1, n)]
             counts = callback_counts()
             observed = callback_observations()
-            call model%compute_rhs(x, y, f, counts)
+            call model%compute_rhs(x, y, f, err=callback_err, args=counts)
+            if (callback_err%error_flag /= 0) error stop callback_err%error_flag
             call near(f, x * y**2 + sin(y(1)), 1.0d-14, "AD values")
             call check(observed%rhs == 1, "one RHS evaluation")
             exact = 0.0d0
@@ -148,10 +212,12 @@ contains
                 call model%compute_time_derivative(x, y, f, dt, counts)
                 call near(dt, y**2, 1.0d-14, "AD time derivative")
                 call check(observed%rhs == calls + 1, "one callback for time derivative")
-                call model%compute_rhs(x, y, f, counts)
+                call model%compute_rhs(x, y, f, err=callback_err, args=counts)
+                if (callback_err%error_flag /= 0) error stop callback_err%error_flag
                 call near(f, x * y**2 + sin(y(1)), 1.0d-14, "values after seeded evaluation")
             end do
-            call model%compute_rhs(x, y, f)
+            call model%compute_rhs(x, y, f, err=callback_err)
+            if (callback_err%error_flag /= 0) error stop callback_err%error_flag
             call model%compute_jacobian(x, y, jac)
             call model%compute_time_derivative(x, y, f, dt)
             deallocate(y, f, dt, jac, exact)
@@ -185,7 +251,8 @@ contains
                 call check(observed%rhs == 0 .and. observed%jac == 1, "explicit Jacobian precedence")
             end select
             call check(model%get_jacobian_function_evaluations() == observed%rhs, "reported selected cost")
-            call model%compute_rhs(x, [1.0d0, 1.0d0], pair_rhs, counts)
+            call model%compute_rhs(x, [1.0d0, 1.0d0], pair_rhs, err=callback_err, args=counts)
+            if (callback_err%error_flag /= 0) error stop callback_err%error_flag
             call model%compute_time_derivative(x, [1.0d0, 1.0d0], pair_rhs, pair_dt, counts)
             call near(pair_dt, [-exp(-x), -2.0d0 * exp(-x)], 1.0d-7, "selected time derivative")
         end do
@@ -451,6 +518,7 @@ contains
 
     subroutine error_case(name)
         !! Negative tests use repository-standard error-stop codes and CTest WILL_FAIL.
+        type(ode_callback_error) :: callback_err
         character(*), intent(in) :: name
         type(ode_container) :: model
         type(ggl_container) :: ggl
@@ -469,7 +537,8 @@ contains
             model%fcn => model_real
             select case (name)
             case ("both_rhs")
-                call model%compute_rhs(0.0d0, [1.0d0, 1.0d0], f, counts)
+                call model%compute_rhs(0.0d0, [1.0d0, 1.0d0], f, err=callback_err, args=counts)
+                if (callback_err%error_flag /= 0) error stop callback_err%error_flag
             case ("both_jacobian")
                 model%jacobian => model_jac
                 call model%compute_jacobian(0.0d0, [1.0d0, 1.0d0], jac, counts)
@@ -481,14 +550,16 @@ contains
                 call model%compute_time_derivative(0.0d0, [1.0d0, 1.0d0], [0.0d0, 0.0d0], dt)
             end select
         case ("rhs_size")
-            call model%compute_rhs(0.0d0, [1.0d0], f)
+            call model%compute_rhs(0.0d0, [1.0d0], f, err=callback_err)
+            if (callback_err%error_flag /= 0) error stop callback_err%error_flag
         case ("jacobian_size")
             call model%compute_jacobian(0.0d0, [1.0d0], jac)
         case ("time_size")
             call model%compute_time_derivative(0.0d0, [1.0d0], [0.0d0], dt)
         case ("missing_rhs")
             nullify(model%fcn_ad)
-            call model%compute_rhs(0.0d0, [1.0d0, 1.0d0], f)
+            call model%compute_rhs(0.0d0, [1.0d0, 1.0d0], f, err=callback_err)
+            if (callback_err%error_flag /= 0) error stop callback_err%error_flag
         case ("ggl_ad", "ggl_ad_jacobian")
             ggl%fcn_ad => nonlinear_ad
             if (name == "ggl_ad") then

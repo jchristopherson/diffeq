@@ -41,6 +41,7 @@ function test_multistep_newton_schemes() result(rst)
     logical :: rst, converged
     type(newton_test_integrator) :: integrator
     type(ode_container) :: model
+    type(ode_callback_error) :: status
     real(real64) :: y(1), y2(2)
     integer :: scheme, storage
 
@@ -56,7 +57,8 @@ function test_multistep_newton_schemes() result(rst)
             integrator%residuals = 0
             call integrator%set_newton_step_limit(12)
             call integrator%set_newton_tolerance(1.0d-8)
-            call integrator%correct(model, 1.0d0, 0.0d0, [1.0d0], y, converged)
+            call integrator%correct(model, 1.0d0, 0.0d0, [1.0d0], y, converged, err=status)
+            if (status%error_flag /= 0) error stop status%error_flag
             rst = rst .and. converged .and. abs(y(1) - 2.0d0) < 1.0d-12
             if (scheme == DIFFEQ_FULL_NEWTON_SOLVE) then
                 rst = rst .and. integrator%builds == 2
@@ -70,7 +72,8 @@ function test_multistep_newton_schemes() result(rst)
         integrator%builds = 0
         call integrator%set_linear_solver_scheme(DIFFEQ_MODIFIED_NEWTON_SOLVE)
         call integrator%set_newton_step_limit(20)
-        call integrator%correct(model, 1.0d0, 0.0d0, [0.5d0], y, converged)
+        call integrator%correct(model, 1.0d0, 0.0d0, [0.5d0], y, converged, err=status)
+        if (status%error_flag /= 0) error stop status%error_flag
         rst = rst .and. converged .and. abs(y(1) - sqrt(2.0d0)) < 1.0d-7
         rst = rst .and. integrator%builds > 1
         ! Modified Newton exhausts five iterations; full Newton restarts at 1.
@@ -80,7 +83,8 @@ function test_multistep_newton_schemes() result(rst)
         call integrator%reset_newton_matrix()
         call integrator%set_newton_step_limit(5)
         call integrator%set_newton_tolerance(1.0d-6)
-        call integrator%correct(model, 1.0d0, 0.0d0, [1.0d0], y, converged)
+        call integrator%correct(model, 1.0d0, 0.0d0, [1.0d0], y, converged, err=status)
+        if (status%error_flag /= 0) error stop status%error_flag
         rst = rst .and. converged .and. abs(y(1) - sqrt(2.0d0)) < 1.0d-7
         rst = rst .and. integrator%starts == 2
     end do
@@ -93,26 +97,31 @@ function test_multistep_newton_schemes() result(rst)
     integrator%starts = 0
     call integrator%set_linear_solver_scheme(DIFFEQ_QUASI_NEWTON_SOLVE)
     call integrator%set_newton_step_limit(12)
-    call integrator%correct(model, 1.0d0, 0.0d0, [1.0d0], y, converged)
+    call integrator%correct(model, 1.0d0, 0.0d0, [1.0d0], y, converged, err=status)
+    if (status%error_flag /= 0) error stop status%error_flag
     rst = rst .and. converged .and. abs(y(1) - 2.0d0) < 1.0d-12 .and. integrator%starts == 2
     integrator%nonlinear = .true.
     integrator%builds = 0
     integrator%starts = 0
     call integrator%set_newton_step_limit(5)
     call integrator%set_newton_tolerance(1.0d-6)
-    call integrator%correct(model, 1.0d0, 0.0d0, [1.0d0], y, converged)
+    call integrator%correct(model, 1.0d0, 0.0d0, [1.0d0], y, converged, err=status)
+    if (status%error_flag /= 0) error stop status%error_flag
     rst = rst .and. converged .and. abs(y(1) - sqrt(2.0d0)) < 1.0d-7 .and. integrator%starts == 3
     integrator%first_singular = .false.
     integrator%nonlinear = .true.
     integrator%builds = 0
     call integrator%set_newton_step_limit(12)
-    call integrator%correct(model, 1.0d0, 0.0d0, [1.0d0], y, converged)
+    call integrator%correct(model, 1.0d0, 0.0d0, [1.0d0], y, converged, err=status)
+    if (status%error_flag /= 0) error stop status%error_flag
     rst = rst .and. converged .and. abs(y(1) - sqrt(2.0d0)) < 1.0d-7 .and. integrator%builds == 1
     integrator%builds = 0
-    call integrator%correct(model, 1.0d0, 1.0d0, [1.0d0], y, converged)
+    call integrator%correct(model, 1.0d0, 1.0d0, [1.0d0], y, converged, err=status)
+    if (status%error_flag /= 0) error stop status%error_flag
     rst = rst .and. converged .and. abs(y(1) - sqrt(2.0d0)) < 1.0d-7 .and. integrator%builds == 0
     call integrator%reset_newton_matrix()
-    call integrator%correct(model, 1.0d0, 2.0d0, [1.0d0], y, converged)
+    call integrator%correct(model, 1.0d0, 2.0d0, [1.0d0], y, converged, err=status)
+    if (status%error_flag /= 0) error stop status%error_flag
     rst = rst .and. converged .and. integrator%builds == 1
 
     ! A stale, very large matrix must not make a tiny step look converged.
@@ -121,16 +130,20 @@ function test_multistep_newton_schemes() result(rst)
     integrator%slope = 1.0d12
     integrator%builds = 0
     call integrator%set_newton_tolerance(1.0d-8)
-    call integrator%correct(model, 1.0d0, 0.0d0, [0.0d0], y, converged)
+    call integrator%correct(model, 1.0d0, 0.0d0, [0.0d0], y, converged, err=status)
+    if (status%error_flag /= 0) error stop status%error_flag
     rst = rst .and. converged .and. integrator%builds == 1
     integrator%slope = 1.0d0
-    call integrator%correct(model, 1.0d0, 1.0d0, [0.0d0], y, converged)
+    call integrator%correct(model, 1.0d0, 1.0d0, [0.0d0], y, converged, err=status)
+    if (status%error_flag /= 0) error stop status%error_flag
     rst = rst .and. converged .and. abs(y(1) - 2.0d0) < 1.0d-8 .and. integrator%builds == 2
     integrator%nonlinear = .true.
     integrator%builds = 0
-    call integrator%correct(model, 1.0d0, 2.0d0, [1.0d0, 1.2d0], y2, converged)
+    call integrator%correct(model, 1.0d0, 2.0d0, [1.0d0, 1.2d0], y2, converged, err=status)
+    if (status%error_flag /= 0) error stop status%error_flag
     rst = rst .and. converged .and. maxval(abs(y2 - sqrt(2.0d0))) < 1.0d-7 .and. integrator%builds == 1
-    call integrator%correct(model, 1.0d0, 3.0d0, [1.0d0], y, converged)
+    call integrator%correct(model, 1.0d0, 3.0d0, [1.0d0], y, converged, err=status)
+    if (status%error_flag /= 0) error stop status%error_flag
     rst = rst .and. converged .and. abs(y(1) - sqrt(2.0d0)) < 1.0d-7 .and. integrator%builds == 2
     call integrator%set_linear_solver_scheme(-1)
     rst = rst .and. integrator%get_linear_solver_scheme() == DIFFEQ_MODIFIED_NEWTON_SOLVE
@@ -247,12 +260,13 @@ subroutine newton_test_sparse_mass(x, y, mass, args)
     mass = diag_to_csr([1.0d0 + y(1)])
 end subroutine
 
-subroutine test_corrector_rhs(this, sys, h, x, y, b, args)
+subroutine test_corrector_rhs(this, sys, h, x, y, b, args, err)
     class(newton_test_integrator), intent(inout) :: this
     class(ode_container), intent(inout) :: sys
     real(real64), intent(in) :: h, x, y(:)
     real(real64), intent(out) :: b(:)
     class(*), intent(in), optional, target :: args
+    type(ode_callback_error), intent(out) :: err
     this%residuals = this%residuals + 1
     if (this%nonlinear) then
         b = 2.0d0 - y*y
@@ -261,12 +275,13 @@ subroutine test_corrector_rhs(this, sys, h, x, y, b, args)
     end if
 end subroutine
 
-subroutine test_build_dense(this, sys, h, x, y, A, b, args)
+subroutine test_build_dense(this, sys, h, x, y, A, b, args, err)
     class(newton_test_integrator), intent(inout) :: this
     class(ode_container), intent(inout) :: sys
     real(real64), intent(in) :: h, x, y(:)
     real(real64), intent(out) :: A(:,:), b(:)
     class(*), intent(in), optional, target :: args
+    type(ode_callback_error), intent(out) :: err
     this%builds = this%builds + 1
     if (y(1) == this%start) this%starts = this%starts + 1
     A = 0.0d0
@@ -281,19 +296,21 @@ subroutine test_build_dense(this, sys, h, x, y, A, b, args)
         end do
     end block
     if (this%first_singular .and. this%builds == 1) A(1,1) = 0.0d0
-    call this%evaluate_corrector_rhs(sys, h, x, y, b, args)
+    call this%evaluate_corrector_rhs(sys, h, x, y, b, args = args, err = err)
 end subroutine
 
-subroutine test_build_sparse(this, sys, h, x, y, A, b, args)
+subroutine test_build_sparse(this, sys, h, x, y, A, b, args, err)
     class(newton_test_integrator), intent(inout) :: this
     class(ode_container), intent(inout) :: sys
     real(real64), intent(in) :: h, x, y(:)
     type(csr_matrix), intent(out) :: A
     real(real64), intent(out) :: b(:)
     class(*), intent(in), optional, target :: args
+    type(ode_callback_error), intent(out) :: err
     real(real64) :: dense(size(y),size(y))
     integer :: i
-    call test_build_dense(this, sys, h, x, y, dense, b, args)
+    call test_build_dense(this, sys, h, x, y, dense, b, args = args, err = err)
+    if (err%error_flag /= 0) return
     A = diag_to_csr([(dense(i,i), i = 1, size(y))])
 end subroutine
 

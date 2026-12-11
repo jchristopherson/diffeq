@@ -1,0 +1,379 @@
+program diffeq_callback_status_tests
+    !! Status propagation through callback wrappers, integration, and GGL.
+    use diffeq
+    use diffeq_errors, only : DIFFEQ_ARRAY_SIZE_ERROR, DIFFEQ_MATRIX_SIZE_ERROR, &
+        DIFFEQ_INVALID_OPERATION_ERROR
+    use linalg, only : csr_matrix, diag_to_csr
+    use autodiff, only : dual
+    implicit none
+    class(ode_integrator), allocatable :: solver
+    type(ode_container) :: model
+    type(ggl_container) :: ggl
+    type(ode_callback_error) :: status
+    type(ode_results) :: results
+    type(csr_matrix) :: sparse
+    real(real64) :: matrix(1,1), augmented_mass(4,4), augmented_jac(4,4), state(4), saved(4), rhs(4)
+    real(real64) :: time_derivative(1)
+    real(real64), allocatable :: solution(:,:)
+    integer :: method, mode, threads, rhs_calls = 0
+    logical :: valid
+    character(16) :: command
+
+    call get_command_argument(1, command)
+    model%fcn_aware => aware_rhs
+    model%jacobian_aware => aware_jacobian
+    if (trim(command) == "omitted") then
+        allocate(runge_kutta_45 :: solver)
+        mode = 1
+        call solver%solve(model, [0.0d0, 0.1d0], [1.0d0], args=mode)
+        stop 0
+    end if
+
+    do method = 1, 9
+        call make_solver(method, solver)
+        do mode = 1, 2
+            call solver%clear_buffer()
+            rhs_calls = 0
+            call solver%solve(model, [0.0d0, 0.1d0], [1.0d0], err=status, args=mode)
+            call check_status(status, 101, "RHS failure through solver")
+            solution = solver%get_solution()
+            results = solver%get_ode_results()
+            call require(results%statistics%function_evaluations == rhs_calls, "failed RHS evaluation count")
+            if (mode == 1) then
+                call require(rhs_calls == 1 .and. size(solution,1) == 0, "initial failure stops immediately")
+            else
+                call require(size(solution,1) == 1, "failed step is not stored")
+            end if
+        end do
+        mode = 9
+        call model%compute_rhs(0.0d0, [1.0d0], rhs(1:1), err=status, args=mode)
+        call require(status%error_flag == 109 .and. .not.status%recoverable_error, "unrecoverable RHS status")
+
+        nullify(model%fcn_aware)
+        model%fcn_ad_aware => aware_ad_rhs
+        mode = 16
+        call model%compute_time_derivative(0.0d0, [1.0d0], [1.0d0], time_derivative, args=mode, err=status)
+        call check_status(status, 116, "AD time derivative failure")
+        mode = 0
+        call model%compute_time_derivative(0.0d0, [1.0d0], [1.0d0], time_derivative, args=mode, err=status)
+        call require(status%error_flag == 0 .and. time_derivative(1) == 1.0d0, "AD time derivative success")
+        nullify(model%fcn_ad_aware)
+        model%fcn_aware => aware_rhs
+        mode = 0
+        call solver%clear_buffer()
+        call solver%solve(model, [0.0d0, 0.1d0], [1.0d0], err=status, args=mode)
+        call require(status%error_flag == 0, "solver status reset")
+        solution = solver%get_solution()
+        call require(size(solution,1) > 0, "solution after callback failure")
+        deallocate(solver)
+    end do
+
+    do method = 5, 9
+        call make_solver(method, solver)
+        model%mass_matrix_aware => aware_mass
+        mode = 3
+        call solver%solve(model, [0.0d0, 0.1d0], [1.0d0], err=status, args=mode)
+        call check_status(status, 103, "dense mass failure through solver")
+        call model%set_is_mass_matrix_dependent(.true.)
+        mode = 7
+        call solver%clear_buffer()
+        call solver%solve(model, [0.0d0, 0.1d0], [1.0d0], err=status, args=mode)
+        call check_status(status, 107, "variable mass failure through solver")
+        call model%set_is_mass_matrix_dependent(.false.)
+        nullify(model%mass_matrix_aware)
+        if (method /= 9) then
+            mode = 4
+            call solver%clear_buffer()
+            call solver%solve(model, [0.0d0, 0.1d0], [1.0d0], err=status, args=mode)
+            call check_status(status, 104, "dense Jacobian failure through solver")
+        end if
+        deallocate(solver)
+    end do
+
+    call make_solver(3, solver)
+    call solver%set_dense_output_enabled(.true.)
+    mode = 8
+    rhs_calls = 0
+    call solver%solve(model, [0.0d0, 0.1d0], [1.0d0], err=status, args=mode)
+    call check_status(status, 108, "RK853 dense-output callback failure")
+    call require(rhs_calls == 14, "RK853 stops during dense-output setup")
+    results = solver%get_ode_results()
+    call require(results%statistics%function_evaluations == rhs_calls, "failed dense-output evaluation count")
+    solution = solver%get_solution()
+    call require(size(solution,1) == 1, "failed dense-output step is not stored")
+    deallocate(solver)
+
+    allocate(bdf :: solver)
+    model%sparse_jacobian_aware => aware_sparse_jacobian
+    mode = 5
+    call solver%solve(model, [0.0d0, 0.1d0], [1.0d0], err=status, args=mode)
+    call check_status(status, 105, "sparse Jacobian failure through solver")
+    model%sparse_mass_matrix_aware => aware_sparse_mass
+    mode = 6
+    call solver%clear_buffer()
+    call solver%solve(model, [0.0d0, 0.1d0], [1.0d0], err=status, args=mode)
+    call check_status(status, 106, "sparse mass failure through solver")
+    call model%compute_sparse_mass_matrix(0.0d0, [1.0d0], sparse, args=mode, err=status)
+    call check_status(status, 106, "direct sparse mass failure")
+    deallocate(solver)
+    nullify(model%sparse_jacobian_aware, model%sparse_mass_matrix_aware)
+
+    model%mass_matrix_aware => aware_mass
+    mode = 3
+    call model%compute_mass_matrix(0.0d0, [1.0d0], matrix, args=mode, err=status)
+    call check_status(status, 103, "direct dense mass failure")
+    model%mass_matrix => legacy_mass
+    call model%compute_mass_matrix(0.0d0, [1.0d0], matrix, args=mode, err=status)
+    call require(status%error_flag == DIFFEQ_INVALID_OPERATION_ERROR, "conflicting mass callbacks")
+    nullify(model%mass_matrix)
+
+    call ggl%initialize(1, 1)
+    ggl%fcn_aware => aware_force
+    ggl%constraints_aware => aware_constraints
+    ggl%constraint_jacobian_aware => aware_gradient
+    ggl%constraint_curvature_aware => aware_curvature
+    ggl%mass_matrix_aware => aware_mass
+    state = [1.0d0, 0.0d0, 0.0d0, 0.0d0]
+    call ggl%compute_rhs(0.0d0, state(1:3), rhs, err=status)
+    call require(status%error_flag == DIFFEQ_ARRAY_SIZE_ERROR, "GGL state size status")
+    call ggl%compute_mass_matrix(0.0d0, state, matrix, err=status)
+    call require(status%error_flag == DIFFEQ_MATRIX_SIZE_ERROR, "GGL mass size status")
+    do mode = 11, 15
+        call ggl%compute_rhs(0.0d0, state, rhs, err=status, args=mode)
+        call check_status(status, 100 + mode, "GGL callback failure")
+    end do
+    mode = 17
+    do threads = 1, 2
+        call ggl%set_thread_count(threads)
+        call ggl%compute_jacobian(0.0d0, state, augmented_jac, err=status, args=mode)
+        call check_status(status, 117, "GGL finite-difference callback failure")
+    end do
+    call ggl%set_thread_count(1)
+    mode = 11
+    valid = ggl%validate_initial_conditions(0.0d0, state, 1.0d0, args=mode, err=status)
+    call check_status(status, 111, "GGL validation failure")
+    call require(.not.valid, "GGL validation failure result")
+    mode = 13
+    saved = state
+    call ggl%initialize_multipliers(0.0d0, state, args=mode, err=status)
+    call check_status(status, 113, "GGL multiplier initialization failure")
+    call require(all(state == saved), "GGL initialization preserves state on failure")
+    do method = 5, 8
+        call make_solver(method, solver)
+        do mode = 11, 15
+            call solver%clear_buffer()
+            call solver%solve(ggl, [0.0d0, 0.1d0], state, err=status, args=mode)
+            call check_status(status, 100 + mode, "GGL callback failure through solver")
+        end do
+        deallocate(solver)
+    end do
+    nullify(ggl%mass_matrix_aware)
+    ggl%sparse_mass_matrix_aware => aware_sparse_mass
+    mode = 6
+    call ggl%compute_rhs(0.0d0, state, rhs, err=status, args=mode)
+    call check_status(status, 106, "GGL sparse physical mass failure")
+    call ggl%compute_mass_matrix(0.0d0, state, augmented_mass, args=mode, err=status)
+    call check_status(status, 106, "GGL sparse-to-dense mass failure")
+    call ggl%compute_sparse_mass_matrix(0.0d0, state, sparse, args=mode, err=status)
+    call check_status(status, 106, "GGL sparse augmented mass failure")
+    print *, "Callback status tests passed."
+
+contains
+    subroutine require(condition, label)
+        logical, intent(in) :: condition
+        character(*), intent(in) :: label
+        if (.not.condition) then
+            print *, "FAIL: ", label
+            error stop 1
+        end if
+    end subroutine
+
+    subroutine check_status(error, code, label)
+        type(ode_callback_error), intent(in) :: error
+        integer, intent(in) :: code
+        character(*), intent(in) :: label
+        if (error%error_flag /= code .or. .not.error%recoverable_error) then
+            print *, "FAIL: ", label, " status=", error%error_flag, error%recoverable_error
+            error stop 1
+        end if
+    end subroutine
+
+    subroutine make_solver(index, integrator)
+        integer, intent(in) :: index
+        class(ode_integrator), allocatable, intent(out) :: integrator
+        select case(index)
+        case(1)
+            allocate(runge_kutta_23 :: integrator)
+        case(2)
+            allocate(runge_kutta_45 :: integrator)
+        case(3)
+            allocate(runge_kutta_853 :: integrator)
+        case(4)
+            allocate(tsitouras_54 :: integrator)
+        case(5)
+            allocate(rosenbrock :: integrator)
+        case(6)
+            allocate(kennedy_carpenter_4 :: integrator)
+        case(7)
+            allocate(kennedy_carpenter_5 :: integrator)
+        case(8)
+            allocate(bdf :: integrator)
+        case(9)
+            allocate(adams :: integrator)
+        end select
+        call integrator%set_maximum_step_size(0.01d0)
+    end subroutine
+
+    integer function selected(args) result(value)
+        class(*), intent(in), optional :: args
+        value = 0
+        if (present(args)) then
+            select type(args)
+            type is(integer)
+                value = args
+            end select
+        end if
+    end function
+
+    subroutine aware_rhs(x, y, f, err, args)
+        real(real64), intent(in) :: x, y(:)
+        real(real64), intent(out) :: f(:)
+        type(ode_callback_error), intent(out) :: err
+        class(*), intent(in), optional :: args
+        rhs_calls = rhs_calls + 1
+        if (selected(args) == 8 .and. rhs_calls == 14) then
+            err = ode_callback_error(108, .true.)
+            return
+        end if
+        if (selected(args) == 9) then
+            err = ode_callback_error(109)
+            return
+        end if
+        if (selected(args) == 1 .or. (selected(args) == 2 .and. x > 0.0d0)) then
+            err = ode_callback_error(101, .true.)
+            return
+        end if
+        f = -y
+    end subroutine
+
+    subroutine aware_ad_rhs(x, y, f, err, args)
+        type(dual), intent(in) :: x, y(:)
+        type(dual), intent(out) :: f(:)
+        type(ode_callback_error), intent(out) :: err
+        class(*), intent(in), optional :: args
+        if (selected(args) == 16) then
+            err = ode_callback_error(116, .true.)
+            return
+        end if
+        f%x = x%x * y%x
+        f%dx = x%dx * y%x + x%x * y%dx
+    end subroutine
+
+    subroutine aware_jacobian(x, y, jac, err, args)
+        real(real64), intent(in) :: x, y(:)
+        real(real64), intent(out) :: jac(:,:)
+        type(ode_callback_error), intent(out) :: err
+        class(*), intent(in), optional :: args
+        if (selected(args) == 4) then
+            err = ode_callback_error(104, .true.)
+            return
+        end if
+        jac = -1.0d0
+    end subroutine
+
+    subroutine aware_mass(x, y, mass, err, args)
+        real(real64), intent(in) :: x, y(:)
+        real(real64), intent(out) :: mass(:,:)
+        type(ode_callback_error), intent(out) :: err
+        class(*), intent(in), optional :: args
+        if (selected(args) == 3 .or. selected(args) == 15 .or. &
+            (selected(args) == 7 .and. x > 0.0d0)) then
+            err = ode_callback_error(100 + selected(args), .true.)
+            return
+        end if
+        mass = 1.0d0
+    end subroutine
+
+    subroutine legacy_mass(x, y, mass, args)
+        real(real64), intent(in) :: x, y(:)
+        real(real64), intent(out) :: mass(:,:)
+        class(*), intent(in), optional :: args
+        mass = 1.0d0
+    end subroutine
+
+    subroutine aware_sparse_jacobian(x, y, jac, err, args)
+        real(real64), intent(in) :: x, y(:)
+        type(csr_matrix), intent(out) :: jac
+        type(ode_callback_error), intent(out) :: err
+        class(*), intent(in), optional :: args
+        if (selected(args) == 5) then
+            err = ode_callback_error(105, .true.)
+            return
+        end if
+        jac = diag_to_csr([-1.0d0])
+    end subroutine
+
+    subroutine aware_sparse_mass(x, y, mass, err, args)
+        real(real64), intent(in) :: x, y(:)
+        type(csr_matrix), intent(out) :: mass
+        type(ode_callback_error), intent(out) :: err
+        class(*), intent(in), optional :: args
+        if (selected(args) == 6) then
+            err = ode_callback_error(106, .true.)
+            return
+        end if
+        mass = diag_to_csr([1.0d0])
+    end subroutine
+
+    subroutine aware_force(x, y, f, err, args)
+        real(real64), intent(in) :: x, y(:)
+        real(real64), intent(out) :: f(:)
+        type(ode_callback_error), intent(out) :: err
+        class(*), intent(in), optional :: args
+        if (selected(args) == 14) then
+            err = ode_callback_error(114, .true.)
+            return
+        end if
+        f = 0.0d0
+    end subroutine
+
+    subroutine aware_constraints(x, q, g, err, args)
+        real(real64), intent(in) :: x, q(:)
+        real(real64), intent(out) :: g(:)
+        type(ode_callback_error), intent(out) :: err
+        class(*), intent(in), optional :: args
+        if (selected(args) == 11) then
+            err = ode_callback_error(111, .true.)
+            return
+        end if
+        if (selected(args) == 17 .and. q(1) > 1.0d0) then
+            err = ode_callback_error(117, .true.)
+            return
+        end if
+        g = q
+    end subroutine
+
+    subroutine aware_gradient(x, q, gradient, err, args)
+        real(real64), intent(in) :: x, q(:)
+        real(real64), intent(out) :: gradient(:,:)
+        type(ode_callback_error), intent(out) :: err
+        class(*), intent(in), optional :: args
+        if (selected(args) == 12) then
+            err = ode_callback_error(112, .true.)
+            return
+        end if
+        gradient = 1.0d0
+    end subroutine
+
+    subroutine aware_curvature(x, q, direction, v, curvature, err, args)
+        real(real64), intent(in) :: x, q(:), direction(:), v(:)
+        real(real64), intent(out) :: curvature(:)
+        type(ode_callback_error), intent(out) :: err
+        class(*), intent(in), optional :: args
+        if (selected(args) == 13) then
+            err = ode_callback_error(113, .true.)
+            return
+        end if
+        curvature = 0.0d0
+    end subroutine
+end program

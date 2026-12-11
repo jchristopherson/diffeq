@@ -163,14 +163,17 @@ contains
     subroutine check_rk45_coefficients()
         type(runge_kutta_45) :: rk45
         type(ode_container) :: polynomial_model
+        type(ode_callback_error) :: status
         real(real64) :: y0(2), f0(2), yn(2), fn(2), yerr(2), interpolated(2)
         real(real64), allocatable :: stages(:,:)
         polynomial_model%fcn => polynomial_rhs
         y0 = 0.0d0
         f0 = 0.0d0
         allocate(stages(2, rk45%get_stage_count()))
-        call rk45%attempt_step(polynomial_model, 1.0d0, 0.0d0, y0, f0, yn, fn, yerr, stages)
-        call rk45%post_step_action(polynomial_model, .true., 0.0d0, 1.0d0, y0, yn, f0, fn, stages)
+        call rk45%attempt_step(polynomial_model, 1.0d0, 0.0d0, y0, f0, yn, fn, yerr, stages, err=status)
+        call check(status%error_flag == 0, "RK45 step status")
+        call rk45%post_step_action(polynomial_model, .true., 0.0d0, 1.0d0, y0, yn, f0, fn, stages, err=status)
+        call check(status%error_flag == 0, "RK45 interpolation status")
         call rk45%interpolate(0.5d0, 0.0d0, y0, f0, 1.0d0, yn, fn, interpolated)
         call check(maxval(abs(interpolated - [0.0625d0, 0.125d0])) < 1.0d-12, &
             "RK45 component-specific coefficients")
