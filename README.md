@@ -133,7 +133,7 @@ integrators:
 | `model%set_thread_count(n)` | Sets the maximum OpenMP thread count for AD or finite-difference Jacobian calculations (default 1). The RHS callback must be thread-safe when using multiple threads. |
 | `model%jacobian` | Supplies $J = \partial f / \partial y$. Takes precedence over AD and finite differences; otherwise the selected RHS callback determines the differentiation method. |
 | `model%mass_matrix` | Supplies $M(x,y)$ for a system written as $M y' = f(x,y)$. It is supported by the Rosenbrock, Kennedy-Carpenter, BDF, and Adams solvers. Only Adams requires $M$ to be nonsingular. |
-| `model%event_function` | Supplies one or more event values; DIFFEQ locates zero crossings and stops the solve at a detected event. Set the number of event values with `model%set_event_equation_count(count)`. |
+| `model%event_function` / `model%event_function_aware` | Supplies one or more event values; DIFFEQ locates zero crossings and stops the solve at a detected event. Set the number of event values with `model%set_event_equation_count(count)`. |
 | `integrator%solve(model, x, y0, store_iv, err, args)` | Integrates from `x(1)` to `x(size(x))` using initial state `y0`. The optional `store_iv` defaults to true; set it to false when restarting at an event already present in the result buffer. `err` and `args` are optional; pass them by keyword. |
 | `integrator%get_solution()` | Returns an $N \times (n+1)$ array with the independent variable in column 1 and state values in columns 2 through $n+1$. |
 | `integrator%get_ode_results()` | Returns an `ode_results` container that provides the solution and statistics on integrator performance, including step counts and function, Jacobian, and matrix-factorization evaluations. |
@@ -264,7 +264,7 @@ override the evaluation-count query when they perform additional RHS work.
 
 ### Status-aware callbacks
 
-The optional `fcn_aware`, `fcn_ad_aware`, `jacobian_aware`,
+The optional `fcn_aware`, `fcn_ad_aware`, `jacobian_aware`, `event_function_aware`,
 `mass_matrix_aware`, `sparse_jacobian_aware`, and `sparse_mass_matrix_aware`
 callbacks add a required `type(ode_callback_error), intent(out) :: err`
 argument immediately before `args`. Assign either the ordinary or aware
@@ -295,6 +295,16 @@ evaluation methods accept optional `err` by keyword; omitting it stops on
 failure. Numerical outputs are undefined when a failure is reported. The
 `args` argument remains optional and should be passed by keyword when supplied
 alongside `err`.
+
+Event detection uses `model%evaluate_event_function(x, y, values, err, args)`;
+its `err` argument is required. Assign at most one of `event_function` and
+`event_function_aware`. A failed event evaluation terminates the solve before
+storing that step, and invalidates its dense output. For direct event searches,
+pass the model to `event_solver%find_event` and use optional `err=status`.
+Failure returns false and NaN event outputs, or stops execution if `err` is
+omitted. The legacy `find_event` form accepting an ordinary callback remains
+available. On failure, event statistics count the failing channel's evaluations,
+including the failed call.
 
 This feature differentiates the RHS, not the entire mass-matrix residual.
 State/time derivatives of mass matrices retain their existing finite-difference

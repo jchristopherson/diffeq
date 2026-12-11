@@ -45,6 +45,7 @@ module diffeq_base
     public :: ode_integer_inquiry
     public :: ode_dense_output
     public :: ode_event_function
+    public :: ode_event_function_aware
     public :: ode_event_solver
     public :: ode_event_statistics
     public :: ode_status
@@ -237,9 +238,30 @@ module diffeq_base
                 !! An N-element array containing the current state vector.
             real(real64), intent(out), dimension(:) :: f
                 !! An M-element array containing the values of the event
-                !! functions.  The solver attempts to find the situation 
-                !! where f equals zero thereby signaling an event.  Notice, M 
+                !! functions.  The solver attempts to find the situation
+                !! where f equals zero thereby signaling an event.  Notice, M
                 !! need not equal N (N is the number of state variables).
+            class(*), intent(in), optional :: args
+                !! An optional argument that can be used to pass information
+                !! in and out of the routine.
+        end subroutine
+
+        subroutine ode_event_function_aware(x, y, f, err, args)
+            !! A status-aware implementation of `ode_event_function`.
+            !! When `err%error_flag` is nonzero, the event values are undefined.
+            use iso_fortran_env, only : real64
+            import ode_callback_error
+            real(real64), intent(in) :: x
+                !! The current value of the independent variable.
+            real(real64), intent(in), dimension(:) :: y
+                !! An N-element array containing the current state vector.
+            real(real64), intent(out), dimension(:) :: f
+                !! An M-element array containing the values of the event
+                !! functions.  The solver attempts to find the situation
+                !! where f equals zero thereby signaling an event.  Notice, M
+                !! need not equal N (N is the number of state variables).
+            type(ode_callback_error), intent(out) :: err
+                !! Callback error status.
             class(*), intent(in), optional :: args
                 !! An optional argument that can be used to pass information
                 !! in and out of the routine.
@@ -380,6 +402,9 @@ module diffeq_base
         procedure(ode_event_function), pointer, public, nopass :: &
             event_function => null()
             !! A pointer to the event function.
+        procedure(ode_event_function_aware), pointer, public, nopass :: &
+            event_function_aware => null()
+            !! A status-aware alternative to `event_function`.
         integer, private :: m_nevents = 0
             !! The number of event equations.  This number need not be equal
             !! to the number of ODE's.
@@ -434,6 +459,7 @@ module diffeq_base
             oc_is_event_fcn_defined
         procedure, public :: get_event_equation_count => oc_get_event_eqn_count
         procedure, public :: set_event_equation_count => oc_set_event_eqn_count
+        procedure, public :: evaluate_event_function => oc_eval_event_fcn
     end type
 
 ! ------------------------------------------------------------------------------
@@ -467,8 +493,10 @@ module diffeq_base
         procedure, public :: is_event_suspected => oes_event_in_bracket
             !! Determines if an event is suspected to exist within the &
             !! specified bracket.
-        procedure, public :: find_event => oes_find_event
-            !! Attempts to find any events within a specified bracket.
+        procedure, private :: oes_find_event
+        procedure, private :: oes_find_event_legacy
+        generic, public :: find_event => oes_find_event, oes_find_event_legacy
+            !! Finds events using a container or a legacy event callback.
         procedure, private :: find_channel_event => oes_find_single_channel_event
     end type
 
@@ -521,7 +549,7 @@ module diffeq_base
             ! The number of dense output equations.
         type(ode_event_solver), public :: event_solver
             !! The ODE event solver.  Enable event detection by defining the
-            !! event_function in the [[ode_container]] object.
+            !! event_function or event_function_aware in the [[ode_container]] object.
     contains
         procedure, public :: set_dense_output_enabled => oi_set_dense_enabled
             !! Enables dense output on every accepted step (default: false).
@@ -1335,7 +1363,8 @@ function oc_is_event_fcn_defined(this) result(rst)
     logical :: rst
         !! True if the event function has been defined; else, false.
 
-    rst = associated(this%event_function)
+    rst = associated(this%event_function) .or. &
+        associated(this%event_function_aware)
 end function
 
 ! ------------------------------------------------------------------------------
@@ -1356,6 +1385,43 @@ subroutine oc_set_event_eqn_count(this, x)
     integer, intent(in) :: x
         !! The equation count.
     this%m_nevents = x
+end subroutine
+
+! ------------------------------------------------------------------------------
+subroutine oc_eval_event_fcn(this, x, y, f, err, args)
+    !! Evaluates the ordinary or status-aware event callback. Assign at most
+    !! one of the two callbacks. Event values are undefined on failure.
+    class(ode_container), intent(inout) :: this
+        !! The [[ode_container]] object.
+    real(real64), intent(in) :: x
+        !! The current value of the independent variable.
+    real(real64), intent(in), dimension(:) :: y
+        !! An N-element array containing the current state vector.
+    real(real64), intent(out), dimension(:) :: f
+        !! An M-element array containing the values of the event
+        !! functions.  The solver attempts to find the situation
+        !! where f equals zero thereby signaling an event.  Notice, M
+        !! need not equal N (N is the number of state variables).
+    type(ode_callback_error), intent(out) :: err
+        !! Callback error status.
+    class(*), intent(in), optional :: args
+        !! An optional argument that can be used to pass information
+        !! in and out of the routine.
+
+    err = ode_callback_error()
+    if (associated(this%event_function) .and. associated(this%event_function_aware)) then
+        err = ode_callback_error(DIFFEQ_INVALID_OPERATION_ERROR, .true.)
+        return
+    end if
+
+    if (associated(this%event_function)) then
+        call this%event_function(x, y, f, args = args)
+    else if (associated(this%event_function_aware)) then
+        call this%event_function_aware(x, y, f, err, args = args)
+    else
+        err = ode_callback_error(DIFFEQ_NULL_POINTER_ERROR, .true.)
+        return
+    end if
 end subroutine
 
 ! ******************************************************************************
@@ -2055,8 +2121,8 @@ subroutine oes_set_tol(this, x)
 end subroutine
 
 ! ------------------------------------------------------------------------------
-function oes_find_event(this, fcn, integrator, neqn, x1, y1, x2, y2, x, y, &
-    args) result(rst)
+function oes_find_event(this, sys, integrator, neqn, x1, y1, x2, y2, x, y, &
+    args, err) result(rst)
     !! Attempts to find an event via Brent's method for root finding for each
     !! of the M event equations (M does not have to be equal to the number
     !! of state equations).  If no events are found, this function simply
@@ -2066,12 +2132,13 @@ function oes_find_event(this, fcn, integrator, neqn, x1, y1, x2, y2, x, y, &
     !! integration restarted at an event can advance; a root at the terminal
     !! bound is still reported.
     !!
-    !! If no event function has been defined a DIFFEQ_NULL_POINTER_ERROR is
-    !! thrown.
+    !! A callback failure returns false with NaN outputs and its status in
+    !! `err`, or stops execution if `err` is omitted. Failure statistics count
+    !! evaluations, including the failing call, for the failing channel.
     class(ode_event_solver), intent(inout) :: this
         !! The [[ode_event_solver]] object.
-    procedure(ode_event_function), intent(in), pointer :: fcn
-        !! The [[ode_event_function]].
+    class(ode_container), intent(inout) :: sys
+        !! Container providing the event function.
     class(ode_integrator), intent(in) :: integrator
         !! The [[ode_integrator]] being used to integrate the ODE's.
     integer, intent(in) :: neqn
@@ -2083,7 +2150,7 @@ function oes_find_event(this, fcn, integrator, neqn, x1, y1, x2, y2, x, y, &
         !! The N-element state vector at x1.
     real(real64), intent(in) :: x2
         !! The terminal bound of the search region.  This value must be
-        !! different than x2 by an amount larger than machine epsilon; else,
+        !! different than x1 by an amount larger than machine epsilon; else,
         !! a DIFFEQ_INVALID_OPERATION_ERROR is thrown.
     real(real64), intent(in), dimension(:) :: y2
         !! The N-element state vector at x2.  This array must be sized to match
@@ -2098,6 +2165,8 @@ function oes_find_event(this, fcn, integrator, neqn, x1, y1, x2, y2, x, y, &
     class(*), intent(in), optional :: args
         !! An optional argument that can be used to pass information in and out
         !! of the routine.
+    type(ode_callback_error), intent(out), optional :: err
+        !! Callback status; omitted status causes failures to stop execution.
     logical :: rst
         !! True if the process converged to a root; else, false.
 
@@ -2108,6 +2177,7 @@ function oes_find_event(this, fcn, integrator, neqn, x1, y1, x2, y2, x, y, &
     real(real64), allocatable, dimension(:) :: xs
     real(real64), allocatable, dimension(:,:) :: ys
     logical, allocatable, dimension(:) :: found_event
+    type(ode_callback_error) :: status
 
     ! Input Validation
     nstates = size(y1)
@@ -2127,6 +2197,7 @@ function oes_find_event(this, fcn, integrator, neqn, x1, y1, x2, y2, x, y, &
     x = ieee_value(0.0d0, ieee_quiet_nan)
     y = ieee_value(0.0d0, ieee_quiet_nan)
     rst = .false.
+    if (present(err)) err = ode_callback_error()
 
     ! Reset the iteration statistics information
     this%solver_statistics%event_index = 0
@@ -2135,8 +2206,14 @@ function oes_find_event(this, fcn, integrator, neqn, x1, y1, x2, y2, x, y, &
 
     ! Locate events
     do i = 1, neqn
-        found_event(i) = this%find_channel_event(fcn, integrator, i, neqn, &
-            x1, y1, x2, y2, xs(i), ys(:,i), niter(i), neval(i), args = args)
+        found_event(i) = this%find_channel_event(sys, integrator, i, neqn, &
+            x1, y1, x2, y2, xs(i), ys(:,i), niter(i), neval(i), status, args = args)
+        if (status%error_flag /= 0) then
+            this%solver_statistics%function_evaluations = neval(i)
+            this%solver_statistics%iteration_count = niter(i)
+            call report_callback_error(status, err)
+            return
+        end if
     end do
     rst = any(found_event)
     if (.not.rst) return
@@ -2163,8 +2240,38 @@ function oes_find_event(this, fcn, integrator, neqn, x1, y1, x2, y2, x, y, &
 end function
 
 ! ------------------------------------------------------------------------------
-function oes_find_single_channel_event(this, fcn, integrator, index, nevents, &
-    x1, y1, x2, y2, x, y, niter, neval, args) result(rst)
+function oes_find_event_legacy(this, fcn, integrator, neqn, x1, y1, x2, y2, x, y, &
+    args, err) result(rst)
+    !! Legacy callback form of `find_event`, dispatched through a container.
+    !! It has the same output, error, and statistics behavior as the
+    !! container-based form.
+    class(ode_event_solver), intent(inout) :: this
+        !! The event solver.
+    procedure(ode_event_function), intent(in), pointer :: fcn
+        !! Ordinary event callback.
+    class(ode_integrator), intent(in) :: integrator
+        !! Integrator providing the accepted-step interpolant.
+    integer, intent(in) :: neqn
+        !! Number of event equations.
+    real(real64), intent(in) :: x1, y1(:), x2, y2(:)
+        !! Search bounds and their corresponding state vectors.
+    real(real64), intent(out) :: x, y(:)
+        !! Event coordinate and state, or NaNs when no event is returned.
+    class(*), intent(in), optional :: args
+        !! Optional callback argument.
+    type(ode_callback_error), intent(out), optional :: err
+        !! Callback status; omitted status causes failures to stop execution.
+    logical :: rst
+        !! True if an event was found.
+    type(ode_container) :: sys
+
+    sys%event_function => fcn
+    rst = this%oes_find_event(sys, integrator, neqn, x1, y1, x2, y2, x, y, args, err)
+end function
+
+! ------------------------------------------------------------------------------
+function oes_find_single_channel_event(this, sys, integrator, index, nevents, &
+    x1, y1, x2, y2, x, y, niter, neval, err, args) result(rst)
     !! Performs the root finding iteration process via Brent's method for a
     !! single channel.  As this routine is intended to stay private, there is
     !! no error checking that is performed.  However, there is a call to other
@@ -2174,8 +2281,8 @@ function oes_find_single_channel_event(this, fcn, integrator, index, nevents, &
     !! inputs supplied to this routine.
     class(ode_event_solver), intent(in) :: this
         !! The [[ode_event_solver]] object.
-    procedure(ode_event_function), intent(in), pointer :: fcn
-        !! The [[ode_event_function]].
+    class(ode_container), intent(inout) :: sys
+        !! Container providing the event function.
     class(ode_integrator), intent(in) :: integrator
         !! The [[ode_integrator]] being used to integrate the ODE's.
     integer, intent(in) :: index
@@ -2200,6 +2307,8 @@ function oes_find_single_channel_event(this, fcn, integrator, index, nevents, &
         !! The number of iterations taken.
     integer, intent(out) :: neval
         !! The number of event function evaluations taken.
+    type(ode_callback_error), intent(out) :: err
+        !! Callback status.
     class(*), intent(in), optional :: args
         !! An optional argument that can be used to pass information in and out
         !! of the routine.
@@ -2217,6 +2326,8 @@ function oes_find_single_channel_event(this, fcn, integrator, index, nevents, &
     x = ieee_value(0.0d0, ieee_quiet_nan)
     y = ieee_value(0.0d0, ieee_quiet_nan)
     niter = 0
+    neval = 0
+    err = ode_callback_error()
     maxiter = this%get_max_allowed_iterations()
     eps = epsilon(eps)
     tol = this%get_solver_tolerance()
@@ -2229,9 +2340,12 @@ function oes_find_single_channel_event(this, fcn, integrator, index, nevents, &
     )
 
     ! Evaluate the event functions.
-    call fcn(x1, y1, g1, args = args)
-    call fcn(x2, y2, g2, args = args)
-    neval = 2
+    call sys%evaluate_event_function(x1, y1, g1, err, args = args)
+    neval = neval + 1
+    if (err%error_flag /= 0) return
+    call sys%evaluate_event_function(x2, y2, g2, err, args = args)
+    neval = neval + 1
+    if (err%error_flag /= 0) return
 
     ! Test to see if a root exists within this range for this index
     if (.not.this%is_event_suspected(g1, g2, index)) then
@@ -2326,9 +2440,10 @@ function oes_find_single_channel_event(this, fcn, integrator, index, nevents, &
             b = b + sign(tol1, xm)
         end if
         call integrator%evaluate_dense(b, yinterp)
-        call fcn(b, yinterp, g, args = args)
-        fb = g(index)
+        call sys%evaluate_event_function(b, yinterp, g, err, args = args)
         neval = neval + 1
+        if (err%error_flag /= 0) return
+        fb = g(index)
     end do
 
     if (rst) then
