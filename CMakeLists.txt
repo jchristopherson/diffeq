@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.24)
 project(
     diffeq
     LANGUAGES Fortran C CXX
-    VERSION 3.4.0
+    VERSION 3.4.1
 )
 set(CMAKE_Fortran_STANDARD 2018)
 set(CMAKE_Fortran_STNADARD_REQUIRED TRUE)
