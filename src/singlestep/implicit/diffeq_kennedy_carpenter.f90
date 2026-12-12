@@ -140,7 +140,7 @@ module diffeq_kennedy_carpenter
 
 contains
 ! ------------------------------------------------------------------------------
-subroutine kc_solve(this, sys, x, iv, store_iv, args)
+subroutine kc_solve(this, sys, x, iv, store_iv, err, args)
     class(kennedy_carpenter), intent(inout) :: this
         !! The kennedy_carpenter object.
     class(ode_container), intent(inout) :: sys
@@ -160,6 +160,9 @@ subroutine kc_solve(this, sys, x, iv, store_iv, args)
     class(*), intent(in), optional, target :: args
         !! An optional argument that can be used to pass information
         !! in and out of the differential equation subroutine.
+    type(ode_callback_error), intent(out), optional :: err
+        !! Callback, minimum-step, or step-limit status; omitted status causes
+        !! failures to stop execution.
 
     this%m_massComputed = .false.
     this%m_haveFactor = .false.
@@ -168,7 +171,7 @@ subroutine kc_solve(this, sys, x, iv, store_iv, args)
     this%m_factorStep = 0.0d0
     this%m_massSvdCurrent = .false.
     this%m_haveStartDerivative = .false.
-    call ssi_ode_solver(this, sys, x, iv, store_iv = store_iv, args = args)
+    call ssi_ode_solver(this, sys, x, iv, store_iv = store_iv, err = err, args = args)
 end subroutine
 
 ! ------------------------------------------------------------------------------
@@ -224,7 +227,7 @@ subroutine kc_set_newton_tolerance(this, x)
 end subroutine
 
 ! ------------------------------------------------------------------------------
-subroutine kc_pre_step(this, prevs, sys, h, x, y, f, args)
+subroutine kc_pre_step(this, prevs, sys, h, x, y, f, args, err)
     !! Marks the stored Jacobian as belonging to an earlier step once the
     !! solution has advanced.
     !!
@@ -247,6 +250,8 @@ subroutine kc_pre_step(this, prevs, sys, h, x, y, f, args)
     real(real64), intent(in), dimension(:) :: f
         !! An N-element array containing the values of the derivatives
         !! at x.
+    type(ode_callback_error), intent(out) :: err
+        !! Callback status; numerical outputs are undefined on failure.
     class(*), intent(in), optional :: args
         !! An optional argument that can be used to pass information
         !! in and out of the differential equation subroutine.
@@ -256,7 +261,7 @@ subroutine kc_pre_step(this, prevs, sys, h, x, y, f, args)
 end subroutine
 
 ! ------------------------------------------------------------------------------
-subroutine kc_post_step(this, sys, dense, x, xn, y, yn, f, fn, k, args)
+subroutine kc_post_step(this, sys, dense, x, xn, y, yn, f, fn, k, args, err)
     !! Retains the first-stage derivative for cubic Hermite interpolation.
     !!
     !! For a mass-matrix problem, the driver's f is a raw RHS rather than a
@@ -282,6 +287,8 @@ subroutine kc_post_step(this, sys, dense, x, xn, y, yn, f, fn, k, args)
         !! An N-element array containing the derivatives at xn.
     real(real64), intent(inout), dimension(:,:) :: k
         !! An N-by-NSTAGES matrix containing the derivatives at each stage.
+    type(ode_callback_error), intent(out) :: err
+        !! Callback status; numerical outputs are undefined on failure.
     class(*), intent(in), optional :: args
         !! An optional argument that can be used to pass information
         !! in and out of the differential equation subroutine.
@@ -339,7 +346,7 @@ pure function kc5_get_order(this) result(rst)
 end function
 
 ! ------------------------------------------------------------------------------
-subroutine kc_attempt_step(this, sys, h, x, y, f, yn, fn, yerr, k, args)
+subroutine kc_attempt_step(this, sys, h, x, y, f, yn, fn, yerr, k, args, err)
     !! Attempts an integration step for this integrator.
     !!
     !! The state at each stage is solved from
@@ -373,6 +380,8 @@ subroutine kc_attempt_step(this, sys, h, x, y, f, yn, fn, yerr, k, args)
         !! of the error in each equation.
     real(real64), intent(out), dimension(:,:) :: k
         !! An N-by-NSTAGES matrix containing the derivatives at each stage.
+    type(ode_callback_error), intent(out) :: err
+        !! Callback status; numerical outputs are undefined on failure.
     class(*), intent(in), optional :: args
         !! An optional argument that can be used to pass information
         !! in and out of the differential equation subroutine.
@@ -402,13 +411,15 @@ subroutine kc_attempt_step(this, sys, h, x, y, f, yn, fn, yerr, k, args)
         end if
         if (.not.allocated(this%m_mass)) allocate(this%m_mass(n, n))
         if (.not.this%m_massComputed .or. massDependent) then
-            call sys%compute_mass_matrix(x, y, this%m_mass, args)
+            call sys%compute_mass_matrix(x, y, this%m_mass, args = args, err = err)
+            if (err%error_flag /= 0) return
             this%m_massComputed = .true.
             this%m_massSvdCurrent = .false.
             if (massDependent) this%m_haveFactor = .false.
         end if
         call kc_consistent_derivative(this, sys, x, y, f, massDependent, &
-            k(:,1), args)
+            k(:,1), args = args, err = err)
+        if (err%error_flag /= 0) return
     else
         k(:,1) = f
     end if
@@ -420,7 +431,8 @@ subroutine kc_attempt_step(this, sys, h, x, y, f, yn, fn, yerr, k, args)
     do
         if (this%m_refreshJac .and. .not.this%m_jacCurrent) then
             call kc_update_jacobian(this, sys, x, y, k(:,1), usemass, &
-                massDependent, args)
+                massDependent, args = args, err = err)
+            if (err%error_flag /= 0) return
         end if
         if (.not.this%m_haveFactor .or. this%m_factorStep /= hg) then
             call kc_factor(this, hg, usemass)
@@ -437,7 +449,8 @@ subroutine kc_attempt_step(this, sys, h, x, y, f, yn, fn, yerr, k, args)
 
             call kc_newton_stage(this, sys, x + c(i) * h, this%m_base, hg, &
                 k(:,i-1), usemass, massDependent, k(:,i), converged, &
-                theta, args)
+                theta, args = args, err = err)
+            if (err%error_flag /= 0) return
             thetaMax = max(thetaMax, theta)
             if (.not.converged) exit
         end do
@@ -496,7 +509,7 @@ end subroutine
 
 ! ------------------------------------------------------------------------------
 subroutine kc_update_jacobian(this, sys, x, y, derivative, usemass, &
-    massDependent, args)
+    massDependent, args, err)
     !! Evaluates the Jacobian at the start of the current step.
     !!
     !! For a state-dependent mass matrix, the linearization of
@@ -518,22 +531,26 @@ subroutine kc_update_jacobian(this, sys, x, y, derivative, usemass, &
     class(*), intent(in), optional :: args
         !! An optional argument that can be used to pass information
         !! in and out of the differential equation subroutine.
+    type(ode_callback_error), intent(out) :: err
+        !! Callback status.
 
     ! Local Variables
     integer :: i, n
     real(real64) :: fdstep
 
     n = size(y)
-    call sys%compute_jacobian(x, y, this%m_jac, args)
+    call sys%compute_jacobian(x, y, this%m_jac, args = args, err = err)
     call this%log_jacobian_evaluation()
     call this%log_function_evaluation(sys%get_jacobian_function_evaluations())
+    if (err%error_flag /= 0) return
 
     if (usemass .and. massDependent) then
         fdstep = sys%get_finite_difference_step()
         do i = 1, n
             this%m_state = y
             this%m_state(i) = this%m_state(i) + fdstep
-            call sys%compute_mass_matrix(x, this%m_state, this%m_stageMass, args)
+            call sys%compute_mass_matrix(x, this%m_state, this%m_stageMass, args = args, err = err)
+            if (err%error_flag /= 0) return
             this%m_jac(:,i) = this%m_jac(:,i) - &
                 matmul((this%m_stageMass - this%m_mass) / fdstep, derivative)
         end do
@@ -577,7 +594,7 @@ end subroutine
 
 ! ------------------------------------------------------------------------------
 subroutine kc_newton_stage(this, sys, x, base, hg, guess, usemass, &
-    massDependent, derivative, converged, thetaMax, args)
+    massDependent, derivative, converged, thetaMax, args, err)
     !! Solves one stage equation
     !! \(M(Y_i-Y_i^*)-h \gamma f(x+c_i h,Y_i)=0\)
     !! by simplified Newton iteration using the stored factorization.
@@ -613,6 +630,8 @@ subroutine kc_newton_stage(this, sys, x, base, hg, guess, usemass, &
     class(*), intent(in), optional :: args
         !! An optional argument that can be used to pass information
         !! in and out of the differential equation subroutine.
+    type(ode_callback_error), intent(out) :: err
+        !! Callback status.
 
     ! Local Variables
     integer :: iteration, flag
@@ -625,12 +644,14 @@ subroutine kc_newton_stage(this, sys, x, base, hg, guess, usemass, &
     dold = 0.0d0
     eta = 1.0d0
     do iteration = 1, this%get_newton_step_limit()
-        call sys%compute_rhs(x, this%m_state, this%m_stageFcn, args)
+        call sys%compute_rhs(x, this%m_state, this%m_stageFcn, err = err, args = args)
         call this%log_function_evaluation()
+        if (err%error_flag /= 0) return
         if (.not.usemass) then
             this%m_residual = this%m_state - base - hg * this%m_stageFcn
         else if (massDependent) then
-            call sys%compute_mass_matrix(x, this%m_state, this%m_stageMass, args)
+            call sys%compute_mass_matrix(x, this%m_state, this%m_stageMass, args = args, err = err)
+            if (err%error_flag /= 0) return
             this%m_residual = matmul(this%m_stageMass, this%m_state - base) - hg * this%m_stageFcn
         else
             this%m_residual = matmul(this%m_mass, this%m_state - base) - hg * this%m_stageFcn
@@ -718,7 +739,7 @@ end subroutine
 
 ! ------------------------------------------------------------------------------
 subroutine kc_consistent_derivative(this, sys, x, y, f, massDependent, &
-    derivative, args)
+    derivative, args, err)
     !! Computes a consistent initial derivative for an index-1 DAE.
     !! The SVD identifies the mass matrix's left nullspace; it is retained
     !! across steps only while the physical mass matrix remains unchanged.
@@ -735,6 +756,8 @@ subroutine kc_consistent_derivative(this, sys, x, y, f, massDependent, &
     class(*), intent(in), optional :: args
         !! An optional argument that can be used to pass information
         !! in and out of the differential equation subroutine.
+    type(ode_callback_error), intent(out) :: err
+        !! Callback status.
 
     ! Local Variables
     real(real64) :: rank_tolerance, scale, query(1), unused(1,1)
@@ -776,17 +799,20 @@ subroutine kc_consistent_derivative(this, sys, x, y, f, massDependent, &
     ! evaluated here once and shared with the stage iteration.
     nullity = n - rank
     if (massDependent) then
-        call sys%compute_jacobian(x, y, this%m_initialJac, args)
+        call sys%compute_jacobian(x, y, this%m_initialJac, args = args, err = err)
         call this%log_jacobian_evaluation()
         call this%log_function_evaluation(sys%get_jacobian_function_evaluations())
+        if (err%error_flag /= 0) return
     else
         if (.not.this%m_jacCurrent) then
-            call kc_update_jacobian(this, sys, x, y, f, .true., .false., args)
+            call kc_update_jacobian(this, sys, x, y, f, .true., .false., args = args, err = err)
+            if (err%error_flag /= 0) return
         end if
         this%m_initialJac = this%m_jac
     end if
-    call sys%compute_time_derivative(x, y, f, this%m_initialTime, args)
+    call sys%compute_time_derivative(x, y, f, this%m_initialTime, args = args, err = err)
     call this%log_function_evaluation()
+    if (err%error_flag /= 0) return
 
     this%m_initialAugmented = 0.0d0
     this%m_initialRhs = 0.0d0

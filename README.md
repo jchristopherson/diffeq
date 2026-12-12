@@ -128,13 +128,13 @@ integrators:
 | --- | --- |
 | `ode_container` | Stores the right-hand-side callback, optional Jacobian, and optional mass-matrix callbacks. |
 | `ggl_container` | Adapts holonomically constrained mechanics to a stabilized index-1 DAE with position and velocity residual damping. Its force and physical-mass callbacks have specialized shapes documented below. |
-| `model%fcn` | Defines $f(x,y)$ with real-valued arguments. Assign either this callback or `model%fcn_ad`, not both. |
+| `model%fcn` | Defines $f(x,y)$ with real-valued arguments. Assign exactly one RHS representation, including its status-aware alternatives. |
 | `model%fcn_ad` | Defines the RHS using autodiff `dual` arguments, enabling automatic differentiation of its state and time dependence. |
 | `model%set_thread_count(n)` | Sets the maximum OpenMP thread count for AD or finite-difference Jacobian calculations (default 1). The RHS callback must be thread-safe when using multiple threads. |
 | `model%jacobian` | Supplies $J = \partial f / \partial y$. Takes precedence over AD and finite differences; otherwise the selected RHS callback determines the differentiation method. |
 | `model%mass_matrix` | Supplies $M(x,y)$ for a system written as $M y' = f(x,y)$. It is supported by the Rosenbrock, Kennedy-Carpenter, BDF, and Adams solvers. Only Adams requires $M$ to be nonsingular. |
-| `model%event_function` | Supplies one or more event values; DIFFEQ locates zero crossings and stops the solve at a detected event. Set the number of event values with `model%set_event_equation_count(count)`. |
-| `integrator%solve(model, x, y0, store_iv)` | Integrates from `x(1)` to `x(size(x))` using initial state `y0`. The optional `store_iv` defaults to true; set it to false when restarting at an event already present in the result buffer. |
+| `model%event_function` / `model%event_function_aware` | Supplies one or more event values; DIFFEQ locates zero crossings and stops the solve at a detected event. Set the number of event values with `model%set_event_equation_count(count)`. |
+| `integrator%solve(model, x, y0, store_iv, err, args)` | Integrates from `x(1)` to `x(size(x))` using initial state `y0`. The optional `store_iv` defaults to true; set it to false when restarting at an event already present in the result buffer. `err` and `args` are optional; pass them by keyword. |
 | `integrator%get_solution()` | Returns an $N \times (n+1)$ array with the independent variable in column 1 and state values in columns 2 through $n+1$. |
 | `integrator%get_ode_results()` | Returns an `ode_results` container that provides the solution and statistics on integrator performance, including step counts and function, Jacobian, and matrix-factorization evaluations. |
 | `integrator%set_dense_output_enabled(enabled)` | Opts into dense-output preparation on every accepted step. The default is false. |
@@ -207,11 +207,11 @@ ties, and `sign` treats the sign selection as constant. Underlying
 real-intrinsic domain restrictions still apply; AD does not make 
 nondifferentiable expressions differentiable.
 
-Exactly one RHS representation is required. Assigning both callbacks raises
-`DIFFEQ_INVALID_OPERATION_ERROR`, even if an explicit Jacobian is supplied.
-An explicit `model%jacobian` always takes precedence; otherwise `fcn_ad` selects
-AD and `fcn` retains the existing forward-difference behavior. Existing real
-callbacks and the C API need no changes.
+Exactly one RHS representation is required. Assigning multiple callbacks
+causes `DIFFEQ_INVALID_OPERATION_ERROR`, even if an explicit Jacobian is
+supplied. An explicit `model%jacobian` or `model%jacobian_aware` takes
+precedence; otherwise `fcn_ad` or `fcn_ad_aware` selects AD, and `fcn` or
+`fcn_aware` selects forward differences.
 
 Ordinary RHS evaluation uses zero derivative seeds and extracts values. For
 an N-state Jacobian, the container holds time fixed and seeds one state per
@@ -242,6 +242,11 @@ unsynchronized logging, counters, mutable shared data, or other side effects.
 Do not concurrently use the same container for separate solves or Jacobian
 requests.
 
+For direct Jacobian evaluation, pass `err=status` to `compute_jacobian` to
+receive a failure; omit it to stop on failure. Parallel evaluations report the
+lowest-numbered failing column after the workers finish. Callbacks used in
+parallel must be thread-safe.
+
 `statistics%function_evaluations` counts actual RHS callback invocations,
 including N calls per AD Jacobian, N+1 per finite-difference Jacobian, and one
 per partial time derivative. An explicit Jacobian contributes one
@@ -256,6 +261,55 @@ the RHS calls made by the last `compute_jacobian`, initially zero.
 for a real callback, supply the already evaluated `f(x,y)` for forward
 differencing. Container extensions overriding Jacobian evaluation should
 override the evaluation-count query when they perform additional RHS work.
+
+### Status-aware callbacks
+
+The optional `fcn_aware`, `fcn_ad_aware`, `jacobian_aware`, `event_function_aware`,
+`mass_matrix_aware`, `sparse_jacobian_aware`, and `sparse_mass_matrix_aware`
+callbacks add a required `type(ode_callback_error), intent(out) :: err`
+argument immediately before `args`. Assign either the ordinary or aware
+version of each callback, not both. An aware callback returns zero in
+`err%error_flag` on success; a nonzero flag means its numerical output is
+undefined. Set `err%recoverable_error` to indicate whether the failure may be
+recoverable.
+
+Pass `err=status` to `solve` to receive callback failures. Solvers return
+immediately on any failure, including recoverable ones, and preserve the flag
+unchanged; they do not retry. The result buffer contains only previously
+accepted points. Minimum-step and step-limit failures also return through `err`
+with `recoverable_error = .false.`. If `err` is omitted, these failures stop
+execution. Existing ordinary callbacks and the C API remain unchanged. Other
+solver errors retain their documented behavior.
+
+The public `estimate_next_step_size` method also accepts optional `err` for a
+minimum-step failure; omitting it retains the error-stop behavior. Integrator
+extensions overriding this method must accept the optional argument.
+
+```fortran
+type(ode_callback_error) :: status
+model%fcn_aware => rhs_with_status
+call solver%solve(model, times, initial_state, err=status, args=parameters)
+if (status%error_flag /= 0) then
+    print *, "Callback error:", status%error_flag, status%recoverable_error
+end if
+```
+
+For direct evaluation, `compute_rhs(x, y, f, err, args)` requires an error
+argument. The Jacobian, time-derivative, and dense or sparse mass and Jacobian
+evaluation methods accept optional `err` by keyword; omitting it stops on
+failure. Numerical outputs are undefined when a failure is reported. The
+`args` argument remains optional and should be passed by keyword when supplied
+alongside `err`.
+
+Event detection uses `model%evaluate_event_function(x, y, values, err, args)`;
+its `err` argument is required. Assign at most one of `event_function` and
+`event_function_aware`. A failed event evaluation terminates the solve before
+storing that step, and invalidates its dense output. For direct event searches,
+pass the model to `event_solver%find_event` and use optional `err=status`.
+Failure returns false and NaN event outputs, or stops execution if `err` is
+omitted. The legacy `find_event` form accepting an ordinary callback remains
+available. On failure, event statistics count the failing channel's evaluations,
+including the failed call.
 
 This feature differentiates the RHS, not the entire mass-matrix residual.
 State/time derivatives of mass matrices retain their existing finite-difference

@@ -1,5 +1,6 @@
 program diffeq_event_tests
     use diffeq
+    use diffeq_errors, only : DIFFEQ_INVALID_OPERATION_ERROR, DIFFEQ_NULL_POINTER_ERROR
     use, intrinsic :: ieee_arithmetic, only : ieee_is_nan
     implicit none
 
@@ -23,6 +24,9 @@ program diffeq_event_tests
     logical :: found
     integer :: event_mode
     integer :: event_callback_calls
+    integer :: aware_calls = 0, fail_on_call = 0
+    real(real64) :: aware_root = 0.0d0
+    logical :: force_bracket = .false.
 
     call get_command_argument(1, test_name)
     if (len_trim(test_name) > 0) then
@@ -82,7 +86,7 @@ program diffeq_event_tests
     root_b = x_start + 0.3d0 * (x_end - x_start)
     callback_count = 0
     event_callback_calls = 0
-    found = event_solver%find_event(model%event_function, integrator, 2, &
+    found = event_solver%find_event_legacy(model%event_function, integrator, 2, &
         x_start, y1, x_end, y2, event_x, event_y, callback_count)
     call check(found, "forward event found")
     call check(abs(event_x - root_b) < 1.0d-9, "earliest forward event")
@@ -91,14 +95,14 @@ program diffeq_event_tests
 
     root_a = x_end + 1.0d0
     root_b = x_end
-    found = event_solver%find_event(model%event_function, integrator, 2, &
+    found = event_solver%find_event_legacy(model%event_function, integrator, 2, &
         x_start, y1, x_end, y2, event_x, event_y)
     call check(found .and. abs(event_x - x_end) < 1.0d-12, &
         "terminal endpoint remains a valid event")
 
     event_mode = 3
     root_b = x_start + 0.4d0 * (x_end - x_start)
-    found = event_solver%find_event(model%event_function, integrator, 2, &
+    found = event_solver%find_event_legacy(model%event_function, integrator, 2, &
         x_start, y1, x_end, y2, event_x, event_y)
     call check(found .and. abs(event_x - root_b) < 1.0d-9, &
         "found event selected when another channel has no root")
@@ -110,14 +114,14 @@ program diffeq_event_tests
     event_mode = 1
     root_a = x_start + 0.7d0 * (x_end - x_start)
     root_b = x_start + 0.3d0 * (x_end - x_start)
-    found = event_solver%find_event(model%event_function, integrator, 2, &
+    found = event_solver%find_event_legacy(model%event_function, integrator, 2, &
         x_start, y1, x_end, y2, event_x, event_y)
     call check(found, "reverse event found")
     call check(abs(event_x - root_b) < 1.0d-9, "earliest reverse event")
     call check(abs(event_y(1) - event_x) < 1.0d-12, "reverse event state")
 
     event_mode = 2
-    found = event_solver%find_event(model%event_function, integrator, 2, &
+    found = event_solver%find_event_legacy(model%event_function, integrator, 2, &
         x_start, y1, x_end, y2, event_x, event_y)
     call check(.not.found, "no event found")
     call check(ieee_is_nan(event_x) .and. all(ieee_is_nan(event_y)), &
@@ -132,6 +136,16 @@ program diffeq_event_tests
     call check_integrator_event_detection(integrator_rosenbrock, "Rosenbrock")
     call check_integrator_event_detection(integrator_adams, "Adams")
     call check_integrator_event_detection(integrator_bdf, "BDF")
+    call check_aware_events()
+    call check_aware_integrator(integrator23, "RK23")
+    call check_aware_integrator(integrator, "RK45")
+    call check_aware_integrator(integrator853, "RK853")
+    call check_aware_integrator(integrator_tsit, "Tsitouras")
+    call check_aware_integrator(integrator_kc4, "Kennedy-Carpenter 4")
+    call check_aware_integrator(integrator_kc5, "Kennedy-Carpenter 5")
+    call check_aware_integrator(integrator_rosenbrock, "Rosenbrock")
+    call check_aware_integrator(integrator_adams, "Adams")
+    call check_aware_integrator(integrator_bdf, "BDF")
 
 contains
     subroutine check(condition, label)
@@ -150,6 +164,132 @@ contains
         dydx = 1.0d0
     end subroutine
 
+    subroutine aware_event(x, y, values, err, args)
+        real(real64), intent(in) :: x, y(:)
+        real(real64), intent(out) :: values(:)
+        type(ode_callback_error), intent(out) :: err
+        class(*), intent(in), optional :: args
+
+        if (present(args)) then
+            select type (args)
+            type is (integer)
+                call check(args == 42, "aware callback argument value")
+            class default
+                error stop "Unexpected aware event callback argument"
+            end select
+        end if
+        aware_calls = aware_calls + 1
+        err = ode_callback_error()
+        if (aware_calls == fail_on_call) then
+            err = ode_callback_error(301, fail_on_call /= 2)
+            return
+        end if
+        values = x - aware_root
+        if (force_bracket .and. aware_calls == 1) values = -1.0d0
+        if (force_bracket .and. aware_calls == 2) values = 1.0d0
+    end subroutine
+
+    subroutine check_aware_events()
+        type(ode_container) :: sys
+        type(ode_callback_error) :: err
+        integer :: failure, first_calls
+        logical :: result
+
+        call integrator%clear_buffer()
+        sys%fcn => unit_rate
+        call integrator%set_dense_output_enabled(.true.)
+        call integrator%solve(sys, [0.0d0, 1.0d0], [0.0d0])
+        call integrator%get_dense_interval(x_start, x_end)
+        call integrator%evaluate_dense(x_start, y1)
+        call integrator%evaluate_dense(x_end, y2)
+        aware_root = 0.5d0 * (x_start + x_end)
+        sys%event_function_aware => aware_event
+        call check(sys%get_is_ode_event_function_defined(), "aware event defined")
+        force_bracket = .false.
+        do failure = 1, 3
+            fail_on_call = failure
+            aware_calls = 0
+            result = event_solver%find_event(sys, integrator, 1, x_start, y1, x_end, y2, &
+                event_x, event_y, args=42, err=err)
+            call check(.not.result .and. ieee_is_nan(event_x) .and. all(ieee_is_nan(event_y)), &
+                "failed event has no result")
+            call check(err%error_flag == 301 .and. (err%recoverable_error .eqv. (failure /= 2)), &
+                "direct event status")
+            call check(aware_calls == failure, "direct event stops immediately")
+            call check(event_solver%solver_statistics%function_evaluations == failure, &
+                "failed event evaluation counted")
+            call check(event_solver%solver_statistics%event_index == 0, "failed event index cleared")
+        end do
+        fail_on_call = 0
+        aware_calls = 0
+        result = event_solver%find_event(sys, integrator, 1, x_start, y1, x_end, y2, &
+            event_x, event_y, args=42, err=err)
+        call check(result .and. err%error_flag == 0 .and. abs(event_x-aware_root) < 1.0d-9, &
+            "aware event success resets status")
+        first_calls = aware_calls
+        fail_on_call = first_calls + 1
+        aware_calls = 0
+        result = event_solver%find_event(sys, integrator, 2, x_start, y1, x_end, y2, &
+            event_x, event_y, args=42, err=err)
+        call check(.not.result .and. err%error_flag == 301 .and. ieee_is_nan(event_x), &
+            "later channel failure discards earlier root")
+        call check(aware_calls == fail_on_call, "later channel stops immediately")
+
+        sys%event_function => event_values_callback
+        aware_calls = 0
+        result = event_solver%find_event(sys, integrator, 1, x_start, y1, x_end, y2, &
+            event_x, event_y, err=err)
+        call check(.not.result .and. err%error_flag == DIFFEQ_INVALID_OPERATION_ERROR .and. aware_calls == 0, &
+            "conflicting event callbacks")
+        nullify(sys%event_function, sys%event_function_aware)
+        result = event_solver%find_event(sys, integrator, 1, x_start, y1, x_end, y2, &
+            event_x, event_y, err=err)
+        call check(.not.result .and. err%error_flag == DIFFEQ_NULL_POINTER_ERROR, "missing event callback")
+    end subroutine
+
+    subroutine check_aware_integrator(solver, solver_name)
+        class(ode_integrator), intent(inout) :: solver
+        character(len=*), intent(in) :: solver_name
+        type(ode_container) :: sys
+        type(ode_callback_error) :: err
+        real(real64), allocatable :: solution(:,:)
+        integer :: failure
+
+        sys%fcn => unit_rate
+        sys%event_function_aware => aware_event
+        call sys%set_event_equation_count(1)
+        force_bracket = .true.
+        do failure = 1, 3
+            fail_on_call = failure
+            aware_calls = 0
+            call solver%clear_buffer()
+            call solver%solve(sys, [0.0d0, 1.0d0], [0.0d0], err=err, args=42)
+            solution = solver%get_solution()
+            call check(err%error_flag == 301 .and. (err%recoverable_error .eqv. (failure /= 2)), &
+                solver_name // " event failure status")
+            call check(.not.solver%get_integration_successful(), solver_name // " event failure is unsuccessful")
+            call check(aware_calls == failure .and. size(solution,1) == 1, &
+                solver_name // " stops before storing failed event step")
+            call check(.not.solver%has_dense_output(), solver_name // " invalidates failed event step")
+        end do
+        force_bracket = .false.
+        fail_on_call = 0
+        aware_calls = 0
+        aware_root = 1.5d-6
+        call solver%clear_buffer()
+        call solver%solve(sys, [0.0d0, 1.0d0], [0.0d0], err=err, args=42)
+        solution = solver%get_solution()
+        call check(err%error_flag == 0 .and. abs(solution(size(solution,1),1) - aware_root) < 1.0d-10, &
+            solver_name // " aware event success")
+        call check(solver%get_integration_successful(), solver_name // " event termination is successful")
+        force_bracket = .true.
+        fail_on_call = 3
+        aware_calls = 0
+        call solver%solve(sys, [0.0d0, 1.0d0], [0.0d0], err=err, args=42)
+        call check(err%error_flag == 301 .and. .not.solver%get_integration_successful(), &
+            solver_name // " event failure clears prior success")
+    end subroutine
+
     subroutine check_integrator_event_detection(solver, solver_name)
         class(ode_integrator), intent(inout) :: solver
         character(len=*), intent(in) :: solver_name
@@ -166,6 +306,7 @@ contains
         call solver%set_dense_output_enabled(.false.)
         integration_event_root = 1.5d-6
         call solver%solve(model, [0.0d0, 1.0d0], [0.0d0])
+        call check(solver%get_integration_successful(), solver_name // " legacy event termination is successful")
         solution = solver%get_solution()
         call check(size(solution, 1) >= 2, &
             solver_name // " two-point event output size")
@@ -301,6 +442,22 @@ contains
 
         wrong_y = 0.0d0
         select case (name)
+        case ("omitted_direct", "omitted_single", "omitted_multi")
+            model%fcn => unit_rate
+            model%event_function_aware => aware_event
+            call model%set_event_equation_count(1)
+            fail_on_call = 1
+            aware_calls = 0
+            select case (name)
+            case ("omitted_direct")
+                status = event_solver%find_event(model, integrator, 1, &
+                    0.0d0, [0.0d0], 1.0d0, [1.0d0], x, y)
+            case ("omitted_single")
+                call integrator%solve(model, [0.0d0, 1.0d0], [0.0d0])
+            case ("omitted_multi")
+                call integrator_bdf%solve(model, [0.0d0, 1.0d0], [0.0d0])
+            end select
+            stop 0
         case ("bracket_size")
             status = event_solver%is_event_suspected([1.0d0], [1.0d0, 2.0d0], 1)
         case ("bracket_index")
@@ -309,17 +466,17 @@ contains
             model%event_function => event_values_callback
             select case (name)
             case ("neqn")
-                status = event_solver%find_event(model%event_function, &
+                status = event_solver%find_event_legacy(model%event_function, &
                     integrator, 0, 0.0d0, [0.0d0], 1.0d0, [1.0d0], x, y)
             case ("equal_bounds")
-                status = event_solver%find_event(model%event_function, &
+                status = event_solver%find_event_legacy(model%event_function, &
                     integrator, 1, 0.0d0, [0.0d0], 0.0d0, [0.0d0], x, y)
             case ("y2_size")
-                status = event_solver%find_event(model%event_function, &
+                status = event_solver%find_event_legacy(model%event_function, &
                     integrator, 1, 0.0d0, [0.0d0], 1.0d0, [1.0d0, 2.0d0], &
                     x, y)
             case ("y_size")
-                status = event_solver%find_event(model%event_function, &
+                status = event_solver%find_event_legacy(model%event_function, &
                     integrator, 1, 0.0d0, [0.0d0], 1.0d0, [1.0d0], x, &
                     wrong_y)
             case default

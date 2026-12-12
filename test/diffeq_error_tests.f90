@@ -23,11 +23,14 @@ program diffeq_error_tests
     type(bdf) :: bdf_integrator
     type(adams) :: adams_integrator
     type(kennedy_carpenter_4) :: kc_integrator
+    type(rosenbrock) :: rosenbrock_integrator
     type(ode_container) :: mdl
     type(ggl_container) :: ggl_mdl
     real(real64), dimension(8) :: ggl_state, ggl_rhs
     real(real64), dimension(8,8) :: ggl_mass
     type(csr_matrix) :: ggl_sparse_mass
+    type(ode_callback_error) :: status
+    real(real64) :: next_step, previous_error
     logical :: consistent
 
     call get_command_argument(1, test_name)
@@ -41,6 +44,26 @@ program diffeq_error_tests
         mdl%fcn => constant_ode
         call integrator%set_step_limit(0)
         call integrator%solve(mdl, [0.0d0, 1.0d0], [0.0d0])
+    case ("small_step_singlestep")
+        mdl%fcn => constant_ode
+        call integrator%set_minimum_step_size(1.0d0)
+        call integrator%solve(mdl, [0.0d0, 1.0d0], [0.0d0])
+    case ("small_step_rosenbrock")
+        mdl%fcn => constant_ode
+        call rosenbrock_integrator%set_minimum_step_size(1.0d0)
+        call rosenbrock_integrator%solve(mdl, [0.0d0, 1.0d0], [0.0d0])
+    case ("small_step_multistep")
+        mdl%fcn => constant_ode
+        call adams_integrator%set_minimum_step_size(1.0d0)
+        call adams_integrator%solve(mdl, [0.0d0, 1.0d0], [0.0d0])
+    case ("small_step_estimate")
+        previous_error = 1.0d0
+        call integrator%set_minimum_step_size(1.0d0)
+        next_step = integrator%estimate_next_step_size(2.0d0, previous_error, 0.1d0, 0.0d0)
+    case ("small_step_rosenbrock_estimate")
+        previous_error = 1.0d0
+        call rosenbrock_integrator%set_minimum_step_size(1.0d0)
+        next_step = rosenbrock_integrator%estimate_next_step_size(2.0d0, previous_error, 0.1d0, 0.0d0)
     case ("tolerance_size")
         mdl%fcn => constant_ode
         call integrator%set_absolute_tolerance([1.0d-6, 1.0d-6])
@@ -74,25 +97,25 @@ program diffeq_error_tests
         ggl_state = 0.0d0
         select case (trim(test_name))
         case ("ggl_state_size")
-            call ggl_mdl%compute_rhs(0.0d0, ggl_state(1:5), ggl_rhs(1:6))
+            call ggl_mdl%compute_rhs(0.0d0, ggl_state(1:5), ggl_rhs(1:6), err=status)
         case ("ggl_rhs_size")
-            call ggl_mdl%compute_rhs(0.0d0, ggl_state(1:6), ggl_rhs(1:5))
+            call ggl_mdl%compute_rhs(0.0d0, ggl_state(1:6), ggl_rhs(1:5), err=status)
         case ("ggl_matrix_size")
             call ggl_mdl%compute_mass_matrix(0.0d0, ggl_state(1:6), ggl_mass(1:5,1:5))
         case ("ggl_missing_callback")
             nullify(ggl_mdl%constraint_curvature)
-            call ggl_mdl%compute_rhs(0.0d0, ggl_state(1:6), ggl_rhs(1:6))
+            call ggl_mdl%compute_rhs(0.0d0, ggl_state(1:6), ggl_rhs(1:6), err=status)
         case ("ggl_tolerance")
             consistent = ggl_mdl%validate_initial_conditions(0.0d0, ggl_state(1:6), -1.0d0)
         case ("ggl_singular_mass")
             ggl_mdl%mass_matrix => singular_mass
-            call ggl_mdl%compute_rhs(0.0d0, ggl_state(1:6), ggl_rhs(1:6))
+            call ggl_mdl%compute_rhs(0.0d0, ggl_state(1:6), ggl_rhs(1:6), err=status)
         case ("ggl_sparse_singular")
             ggl_mdl%sparse_mass_matrix => singular_sparse_mass
-            call ggl_mdl%compute_rhs(0.0d0, ggl_state(1:6), ggl_rhs(1:6))
+            call ggl_mdl%compute_rhs(0.0d0, ggl_state(1:6), ggl_rhs(1:6), err=status)
         case ("ggl_sparse_bad_rhs_size")
             ggl_mdl%sparse_mass_matrix => wrong_sparse_mass
-            call ggl_mdl%compute_rhs(0.0d0, ggl_state(1:6), ggl_rhs(1:6))
+            call ggl_mdl%compute_rhs(0.0d0, ggl_state(1:6), ggl_rhs(1:6), err=status)
         case ("ggl_sparse_bad_mass_size")
             ggl_mdl%sparse_mass_matrix => wrong_sparse_mass
             call ggl_mdl%compute_sparse_mass_matrix(0.0d0, ggl_state(1:6), ggl_sparse_mass)
@@ -100,6 +123,7 @@ program diffeq_error_tests
             call ggl_mdl%initialize(2, 2)
             call ggl_mdl%initialize_multipliers(0.0d0, ggl_state)
         end select
+        if (status%error_flag /= 0) error stop status%error_flag
     case default
         error stop 2
     end select

@@ -52,7 +52,19 @@ The callbacks have shapes specific to the mechanical model, not to the augmented
 | `sparse_mass_matrix` (optional) | $q$, length $N$ | Physical $N\times N$ mass in CSR format |
 | `jacobian` / `sparse_jacobian` (optional) | Augmented state $z$ | Jacobian of the complete augmented RHS |
 
-The constraint callbacks must accept off-manifold coordinates, because the solvers evaluate perturbed and predicted states. There is no finite-difference fallback for $G$ or the curvature term. Call `set_is_mass_matrix_dependent(.true.)` when the physical mass depends on time or coordinates. The inherited `fcn_ad` is not supported, because differentiating only the applied force would omit the constraint terms.
+The constraint callbacks must accept off-manifold coordinates, because the solvers evaluate perturbed and predicted states. There is no finite-difference fallback for $G$ or the curvature term. Call `set_is_mass_matrix_dependent(.true.)` when the physical mass depends on time or coordinates. Neither inherited AD force callback (`fcn_ad` or `fcn_ad_aware`) is supported, because differentiating only the applied force would omit the constraint terms.
+
+Status-aware alternatives are `fcn_aware`, `constraints_aware`,
+`constraint_jacobian_aware`, and `constraint_curvature_aware`, along with the
+inherited aware mass and augmented-Jacobian callbacks. Assign only one of each
+ordinary/aware pair. They receive an `ode_callback_error` immediately before
+`args`; a nonzero error flag aborts the evaluation without using its output.
+The same status is returned by `solve(..., err=status)`. Both
+`validate_initial_conditions` and `initialize_multipliers` accept optional
+`err=status`; a failure stops execution when it is omitted. Failed multiplier
+initialization leaves the supplied state unchanged. See the
+[status-aware callback documentation](../../README.md#status-aware-callbacks)
+for solver behavior and argument ordering.
 
 Configure the container with `initialize(N, M, alpha, beta)` or the `ggl_container(N, M, alpha, beta)` constructor; `set_stabilization_parameters` changes the gains later. Before solving:
 
@@ -66,7 +78,7 @@ The container always resolves the physical mass internally when it forms the acc
 - **Dense systems:** the physical mass comes from `mass_matrix` or defaults to the identity. Physical-mass solves use LU factorization. If no augmented Jacobian is supplied, the inherited finite-difference implementation differentiates the complete augmented RHS.
 - **Sparse systems:** a `sparse_mass_matrix` callback supplies the physical mass in CSR format. The container solves with it using ILUT-preconditioned GMRES and assembles the sparse augmented matrix $\mathrm{diag}(I,M,0,0)$ itself. If both mass callbacks are assigned, the dense callback takes precedence. Dense-only integrators still accept a sparse mass callback; it is converted to a dense matrix when they request one.
 
-`bdf` selects its sparse Newton iteration when `has_sparse_jacobian()` returns true, either because `sparse_jacobian` is assigned or because a derived type overrides the method. The sparse Jacobian must differentiate the complete augmented RHS, not just the applied force; automatic sparse Jacobian construction is not yet available. Extending `ggl_container` and overriding `has_sparse_jacobian` and `compute_sparse_jacobian` gives the Jacobian access to the container's `compute_rhs`, as the sparse example below demonstrates.
+`bdf` selects its sparse Newton iteration when `has_sparse_jacobian()` returns true, either because `sparse_jacobian` or `sparse_jacobian_aware` is assigned or because a derived type overrides the method. The sparse Jacobian must differentiate the complete augmented RHS, not just the applied force; automatic sparse Jacobian construction is not yet available. Extending `ggl_container` and overriding `has_sparse_jacobian` and `compute_sparse_jacobian` gives the Jacobian access to the container's `compute_rhs`, as the sparse example below demonstrates. Overrides must accept the optional `err` argument and propagate any failures from their RHS evaluations.
 
 Factorization and RHS scratch storage are retained inside the container and reused across calls. A container must not be used by concurrent or nested integrations.
 

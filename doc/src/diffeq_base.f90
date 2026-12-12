@@ -32,21 +32,29 @@ module diffeq_base
     implicit none
     private
     public :: ode
+    public :: ode_aware
     public :: ode_ad
+    public :: ode_ad_aware
     public :: ode_jacobian
+    public :: ode_jacobian_aware
     public :: ode_mass_matrix
+    public :: ode_mass_matrix_aware
     public :: ode_container
     public :: ode_integrator
     public :: ode_solver
     public :: ode_integer_inquiry
     public :: ode_dense_output
     public :: ode_event_function
+    public :: ode_event_function_aware
     public :: ode_event_solver
     public :: ode_event_statistics
     public :: ode_status
     public :: ode_integration_status
     public :: ode_sparse_jacobian
+    public :: ode_sparse_jacobian_aware
     public :: ode_sparse_mass_matrix
+    public :: ode_sparse_mass_matrix_aware
+    public :: ode_callback_error
     
 ! ------------------------------------------------------------------------------
     type ode_integration_status
@@ -66,6 +74,20 @@ module diffeq_base
         module procedure :: ois_init
     end interface
 
+    type ode_callback_error
+        !! Provides a container for callback error information.
+        integer :: error_flag = 0
+            !! Zero indicates success; a nonzero value indicates failure and
+            !! the callback's numerical output must not be used.
+        logical :: recoverable_error = .false.
+            !! Whether the failure may be recoverable. This flag has meaning
+            !! only when error_flag is nonzero.
+    end type
+
+    interface ode_callback_error
+        module procedure :: oce_init
+    end interface
+
     abstract interface
         subroutine ode(x, y, dydx, args)
             !! An interface to a routine containing a system of first order
@@ -78,6 +100,25 @@ module diffeq_base
             real(real64), intent(out), dimension(:) :: dydx
                 !! An N-element array where the derivative values will be
                 !! written.
+            class(*), intent(in), optional :: args
+                !! An optional argument that can be used to pass information
+                !! in and out of the routine.
+        end subroutine
+
+        subroutine ode_aware(x, y, dydx, err, args)
+            !! An interface to a status-aware routine containing a system of
+            !! first order ODE's to integrate.
+            use iso_fortran_env, only : real64
+            import ode_callback_error
+            real(real64), intent(in) :: x
+                !! The current value of the independent variable.
+            real(real64), intent(in), dimension(:) :: y
+                !! An N-element array containing the current state vector.
+            real(real64), intent(out), dimension(:) :: dydx
+                !! An N-element array where the derivative values will be
+                !! written.
+            type(ode_callback_error), intent(out) :: err
+                !! A means of passing error information to the solver.
             class(*), intent(in), optional :: args
                 !! An optional argument that can be used to pass information
                 !! in and out of the routine.
@@ -103,6 +144,29 @@ module diffeq_base
                 !! callback must be thread-safe when the thread count exceeds one.
         end subroutine
 
+        subroutine ode_ad_aware(x, y, dydx, err, args)
+            !! An interface to a status-aware routine containing a system of 
+            !! first order ODE's to integrate leveraging automatic 
+            !! differentiation for Jacobian evaluations, where appropriate.
+            use autodiff, only : dual
+            import ode_callback_error
+            type(dual), intent(in) :: x
+                !! The current value of the independent variable.
+            type(dual), intent(in), dimension(:) :: y
+                !! An N-element array containing the current state vector.
+            type(dual), intent(out), dimension(:) :: dydx
+                !! An N-element array where the derivative values will be
+                !! written. Assign both components of every element, using AD
+                !! expressions or constant assignment rather than setting x alone.
+            type(ode_callback_error), intent(out) :: err
+                !! A means of passing error information to the solver.
+            class(*), intent(in), optional :: args
+                !! An optional argument that can be used to pass information
+                !! into the routine. Repeated evaluations at the same values
+                !! must describe the same function, regardless of seeds. The
+                !! callback must be thread-safe when the thread count exceeds one.
+        end subroutine
+
         subroutine ode_jacobian(x, y, jac, args)
             !! An interface to a routine capable of computing the Jacobian
             !! matrix of a system of first order ODE's.
@@ -116,6 +180,22 @@ module diffeq_base
             class(*), intent(in), optional :: args
                 !! An optional argument that can be used to pass information
                 !! in and out of the routine.
+        end subroutine
+
+        subroutine ode_jacobian_aware(x, y, jac, err, args)
+            !! Status-aware analytical Jacobian callback.
+            use iso_fortran_env, only : real64
+            import ode_callback_error
+            real(real64), intent(in) :: x
+                !! Independent variable.
+            real(real64), intent(in) :: y(:)
+                !! Current state.
+            real(real64), intent(out) :: jac(:,:)
+                !! Jacobian, undefined if `err%error_flag` is nonzero.
+            type(ode_callback_error), intent(out) :: err
+                !! Callback status.
+            class(*), intent(in), optional :: args
+                !! Optional user-owned callback data.
         end subroutine
 
         subroutine ode_mass_matrix(x, y, m, args)
@@ -133,6 +213,22 @@ module diffeq_base
                 !! in and out of the routine.
         end subroutine
 
+        subroutine ode_mass_matrix_aware(x, y, m, err, args)
+            !! Status-aware dense mass-matrix callback.
+            use iso_fortran_env, only : real64
+            import ode_callback_error
+            real(real64), intent(in) :: x
+                !! Independent variable.
+            real(real64), intent(in) :: y(:)
+                !! Current state.
+            real(real64), intent(out) :: m(:,:)
+                !! Dense mass matrix, undefined on callback failure.
+            type(ode_callback_error), intent(out) :: err
+                !! Callback status.
+            class(*), intent(in), optional :: args
+                !! Optional user-owned callback data.
+        end subroutine
+
         subroutine ode_event_function(x, y, f, args)
             !! A callback routine for evaluating event status.
             use iso_fortran_env, only : real64
@@ -142,9 +238,30 @@ module diffeq_base
                 !! An N-element array containing the current state vector.
             real(real64), intent(out), dimension(:) :: f
                 !! An M-element array containing the values of the event
-                !! functions.  The solver attempts to find the situation 
-                !! where f equals zero thereby signaling an event.  Notice, M 
+                !! functions.  The solver attempts to find the situation
+                !! where f equals zero thereby signaling an event.  Notice, M
                 !! need not equal N (N is the number of state variables).
+            class(*), intent(in), optional :: args
+                !! An optional argument that can be used to pass information
+                !! in and out of the routine.
+        end subroutine
+
+        subroutine ode_event_function_aware(x, y, f, err, args)
+            !! A status-aware implementation of `ode_event_function`.
+            !! When `err%error_flag` is nonzero, the event values are undefined.
+            use iso_fortran_env, only : real64
+            import ode_callback_error
+            real(real64), intent(in) :: x
+                !! The current value of the independent variable.
+            real(real64), intent(in), dimension(:) :: y
+                !! An N-element array containing the current state vector.
+            real(real64), intent(out), dimension(:) :: f
+                !! An M-element array containing the values of the event
+                !! functions.  The solver attempts to find the situation
+                !! where f equals zero thereby signaling an event.  Notice, M
+                !! need not equal N (N is the number of state variables).
+            type(ode_callback_error), intent(out) :: err
+                !! Callback error status.
             class(*), intent(in), optional :: args
                 !! An optional argument that can be used to pass information
                 !! in and out of the routine.
@@ -175,6 +292,23 @@ module diffeq_base
                 !! in and out of the routine.
         end subroutine
 
+        subroutine ode_sparse_jacobian_aware(x, y, jac, err, args)
+            !! Status-aware sparse Jacobian callback.
+            use iso_fortran_env, only : real64
+            use linalg, only : csr_matrix
+            import ode_callback_error
+            real(real64), intent(in) :: x
+                !! Independent variable.
+            real(real64), intent(in) :: y(:)
+                !! Current state.
+            type(csr_matrix), intent(out) :: jac
+                !! Sparse Jacobian, undefined on callback failure.
+            type(ode_callback_error), intent(out) :: err
+                !! Callback status.
+            class(*), intent(in), optional :: args
+                !! Optional user-owned callback data.
+        end subroutine
+
         subroutine ode_sparse_mass_matrix(x, y, m, args)
             !! An interface to a routine capable of computing a sparse mass
             !! matrix for a system of differential equations.
@@ -190,6 +324,23 @@ module diffeq_base
                 !! An optional argument that can be used to pass information
                 !! in and out of the routine.
         end subroutine
+
+        subroutine ode_sparse_mass_matrix_aware(x, y, m, err, args)
+            !! Status-aware sparse mass-matrix callback.
+            use iso_fortran_env, only : real64
+            use linalg, only : csr_matrix
+            import ode_callback_error
+            real(real64), intent(in) :: x
+                !! Independent variable.
+            real(real64), intent(in) :: y(:)
+                !! Current state.
+            type(csr_matrix), intent(out) :: m
+                !! Sparse mass matrix, undefined on callback failure.
+            type(ode_callback_error), intent(out) :: err
+                !! Callback status.
+            class(*), intent(in), optional :: args
+                !! Optional user-owned callback data.
+        end subroutine
     end interface
 
 ! ------------------------------------------------------------------------------
@@ -200,8 +351,8 @@ module diffeq_base
         !! \( y' = f(x,y) \). Optional callbacks provide an analytical
         !! Jacobian \( J = \partial f / \partial y \) and a mass matrix for
         !! systems of the form \( M(x,y)y' = f(x,y) \). If no Jacobian is
-        !! supplied, DIFFEQ uses AD when fcn_ad is assigned, or finite differences
-        !! when fcn is assigned. Assign exactly one RHS callback. A null
+        !! supplied, DIFFEQ uses AD when fcn_ad or fcn_ad_aware is assigned,
+        !! or finite differences with a real RHS. Assign exactly one RHS callback. A null
         !! mass-matrix callback means that \( M = I \).
         logical, private :: m_massDependent = .false.
             ! A value determining if the mass matrix is state dependent such 
@@ -220,6 +371,9 @@ module diffeq_base
             !! RHS callback calls made by the most recent compute_jacobian.
         procedure(ode), pointer, public, nopass :: fcn => null()
             !! A pointer to the routine containing the ODEs to integrate.
+        procedure(ode_aware), pointer, public, nopass :: fcn_aware => null()
+            !! A pointer to a status-aware version of `fcn` that may be used
+            !! in lieu of `fcn`.
         procedure(ode_ad), pointer, public, nopass :: fcn_ad => null()
             !! A pointer to the routine containing the ODEs to integrate.  Use
             !! this pointer instead of [[fcn]] when automatic differentiation is
@@ -232,6 +386,9 @@ module diffeq_base
             !! In either case a user-supplied Jacobian callback is the preferred
             !! option falling back to either finite differences or automatic
             !! differentiation in its absence.
+        procedure(ode_ad_aware), pointer, public, nopass :: fcn_ad_aware => null()
+            !! A pointer to a status-aware version of `fcn_ad` that may be
+            !! used in lieu of `fcn_ad`.
         procedure(ode_jacobian), pointer, public, nopass :: &
             jacobian => null()
             !! A pointer to the routine containing the analytical Jacobian.
@@ -245,6 +402,9 @@ module diffeq_base
         procedure(ode_event_function), pointer, public, nopass :: &
             event_function => null()
             !! A pointer to the event function.
+        procedure(ode_event_function_aware), pointer, public, nopass :: &
+            event_function_aware => null()
+            !! A status-aware alternative to `event_function`.
         integer, private :: m_nevents = 0
             !! The number of event equations.  This number need not be equal
             !! to the number of ODE's.
@@ -257,6 +417,18 @@ module diffeq_base
             sparse_jacobian => null()
         procedure(ode_sparse_mass_matrix), pointer, public, nopass :: &
             sparse_mass_matrix => null()
+        procedure(ode_jacobian_aware), pointer, public, nopass :: &
+            jacobian_aware => null()
+            !! Status-aware alternative to `jacobian`.
+        procedure(ode_mass_matrix_aware), pointer, public, nopass :: &
+            mass_matrix_aware => null()
+            !! Status-aware alternative to `mass_matrix`.
+        procedure(ode_sparse_jacobian_aware), pointer, public, nopass :: &
+            sparse_jacobian_aware => null()
+            !! Status-aware alternative to `sparse_jacobian`.
+        procedure(ode_sparse_mass_matrix_aware), pointer, public, nopass :: &
+            sparse_mass_matrix_aware => null()
+            !! Status-aware alternative to `sparse_mass_matrix`.
     contains
         procedure, private :: allocate_workspace => oc_alloc_workspace
         procedure, private :: allocate_ad_workspace => oc_alloc_ad_workspace
@@ -287,6 +459,7 @@ module diffeq_base
             oc_is_event_fcn_defined
         procedure, public :: get_event_equation_count => oc_get_event_eqn_count
         procedure, public :: set_event_equation_count => oc_set_event_eqn_count
+        procedure, public :: evaluate_event_function => oc_eval_event_fcn
     end type
 
 ! ------------------------------------------------------------------------------
@@ -320,8 +493,10 @@ module diffeq_base
         procedure, public :: is_event_suspected => oes_event_in_bracket
             !! Determines if an event is suspected to exist within the &
             !! specified bracket.
-        procedure, public :: find_event => oes_find_event
-            !! Attempts to find any events within a specified bracket.
+        procedure, private :: oes_find_event
+        procedure, private :: oes_find_event_legacy
+        generic, public :: find_event => oes_find_event, oes_find_event_legacy
+            !! Finds events using a container or a legacy event callback.
         procedure, private :: find_channel_event => oes_find_single_channel_event
     end type
 
@@ -374,7 +549,7 @@ module diffeq_base
             ! The number of dense output equations.
         type(ode_event_solver), public :: event_solver
             !! The ODE event solver.  Enable event detection by defining the
-            !! event_function in the [[ode_container]] object.
+            !! event_function or event_function_aware in the [[ode_container]] object.
     contains
         procedure, public :: set_dense_output_enabled => oi_set_dense_enabled
             !! Enables dense output on every accepted step (default: false).
@@ -473,11 +648,12 @@ module diffeq_base
             real(real64), intent(out) :: y(:)
         end subroutine
 
-        subroutine ode_solver(this, sys, x, iv, store_iv, args)
+        subroutine ode_solver(this, sys, x, iv, store_iv, err, args)
             !! Solves the supplied system of ODE's.
             use iso_fortran_env
             import ode_integrator
             import ode_container
+            import ode_callback_error
             class(ode_integrator), intent(inout) :: this
                 !! The ode_integrator object.
             class(ode_container), intent(inout) :: sys
@@ -497,6 +673,10 @@ module diffeq_base
                 !! however, set to false to avoid storing the initial values.
                 !! This can be useful in cases of event detection where a 
                 !! restart of the integrator is desired.
+            type(ode_callback_error), intent(out), optional :: err
+                !! Callback failure information. Solvers return immediately on
+                !! any nonzero callback flag, including recoverable failures.
+                !! If omitted, callback failure stops execution. Pass by keyword.
             class(*), intent(in), optional, target :: args
                 !! An optional argument that can be used to pass information
                 !! in and out of the differential equation subroutine.
@@ -535,6 +715,24 @@ pure function ois_init(x, h, e, order) result(rst)
     rst%h = h
     rst%e = e
     rst%order = order
+end function
+
+! ******************************************************************************
+! ODE_CALLBACK_ERROR ROUTINES
+! ------------------------------------------------------------------------------
+pure function oce_init(code, recoverable) result(rst)
+    !! Initializes a new [[ode_callback_error]] object.
+    integer, intent(in), optional :: code
+        !! The error code.  The default is 0 indicating no error.
+    logical, intent(in), optional :: recoverable
+        !! True if the error is recoverable; else, false.  The default is false.
+    type(ode_callback_error) :: rst
+
+    rst%error_flag = 0
+    if (present(code)) rst%error_flag = code
+
+    rst%recoverable_error = .false.
+    if (present(recoverable)) rst%recoverable_error = recoverable
 end function
 
 ! ******************************************************************************
@@ -590,9 +788,13 @@ subroutine oc_set_is_mass_dependent(this, x)
 end subroutine
 
 ! ------------------------------------------------------------------------------
-subroutine oc_jacobian(this, x, y, jac, args)
+subroutine oc_jacobian(this, x, y, jac, args, err)
     !! Computes df/dy, holding x fixed. Uses an explicit Jacobian if supplied,
     !! otherwise AD (N RHS calls) or forward differences (N+1 RHS calls).
+    !! Status-aware callbacks are supported for each method. On failure, the
+    !! matrix is undefined and the callback status is returned in `err`; if
+    !! `err` is absent, execution stops with the error flag. Parallel column
+    !! evaluations report the failure from the lowest-numbered failing column.
     !! AD and finite-difference columns are evaluated in parallel when the
     !! thread count (see set_thread_count) exceeds one. The most recent callback count is available through
     !! get_jacobian_function_evaluations. An explicit Jacobian counts as zero
@@ -609,19 +811,37 @@ subroutine oc_jacobian(this, x, y, jac, args)
     class(*), intent(in), optional :: args
         !! An optional argument that can be used to pass information
         !! in and out of the differential equation subroutine.
+    type(ode_callback_error), intent(out), optional :: err
+        !! Callback failure, if any. If omitted, failures stop execution.
 
     ! Local Variables
-    integer :: ndof, nthreads
+    integer :: ndof, nthreads, i
     procedure(ode_ad), pointer :: rhs_ad
+    type(ode_callback_error) :: status
+    type(ode_callback_error), allocatable :: column_status(:)
+    type(dual) :: ad_y(size(y)), ad_f(size(y))
     
     ! Initialization
     ndof = size(y)
     nthreads = min(this%m_threads, max(1, ndof))
+    status = ode_callback_error()
+    if (present(err)) err = status
 
     ! Input Checking
-    if (size(jac, 1) /= ndof .or. size(jac, 2) /= ndof) &
-        error stop DIFFEQ_MATRIX_SIZE_ERROR
     this%m_jacobian_function_evaluations = 0
+    if (size(jac, 1) /= ndof .or. size(jac, 2) /= ndof) then
+        call report_callback_error(ode_callback_error(DIFFEQ_MATRIX_SIZE_ERROR), err)
+        return
+    end if
+    if (count([associated(this%fcn), associated(this%fcn_ad), &
+        associated(this%fcn_aware), associated(this%fcn_ad_aware)]) > 1) then
+        call report_callback_error(ode_callback_error(DIFFEQ_INVALID_OPERATION_ERROR), err)
+        return
+    end if
+    if (associated(this%jacobian) .and. associated(this%jacobian_aware)) then
+        call report_callback_error(ode_callback_error(DIFFEQ_INVALID_OPERATION_ERROR), err)
+        return
+    end if
     if (associated(this%fcn_ad)) then
         if (.not.this%get_is_ode_defined()) error stop DIFFEQ_NULL_POINTER_ERROR
     end if
@@ -629,6 +849,42 @@ subroutine oc_jacobian(this, x, y, jac, args)
     ! Use a user-defined routine, and then be done
     if (associated(this%jacobian)) then
         call this%jacobian(x, y, jac, args)
+        return
+    end if
+    if (associated(this%jacobian_aware)) then
+        call this%jacobian_aware(x, y, jac, err = status, args = args)
+        call report_callback_error(status, err)
+        return
+    end if
+
+    if (associated(this%fcn_ad_aware)) then
+        allocate(column_status(ndof))
+        if (nthreads == 1) then
+            do i = 1, ndof
+                ad_y = y
+                ad_y(i)%dx = 1.0d0
+                call this%fcn_ad_aware(dual(x, 0.0d0), ad_y, ad_f, err = column_status(i), args = args)
+                this%m_jacobian_function_evaluations = i
+                if (column_status(i)%error_flag /= 0) exit
+                jac(:,i) = ad_f%dx
+            end do
+        else
+            !$omp parallel do num_threads(nthreads) default(shared) private(i, ad_y, ad_f)
+            do i = 1, ndof
+                ad_y = y
+                ad_y(i)%dx = 1.0d0
+                call this%fcn_ad_aware(dual(x, 0.0d0), ad_y, ad_f, err = column_status(i), args = args)
+                if (column_status(i)%error_flag == 0) jac(:,i) = ad_f%dx
+            end do
+            !$omp end parallel do
+            this%m_jacobian_function_evaluations = ndof
+        end if
+        do i = 1, ndof
+            if (column_status(i)%error_flag /= 0) then
+                call report_callback_error(column_status(i), err)
+                return
+            end if
+        end do
         return
     end if
 
@@ -642,13 +898,18 @@ subroutine oc_jacobian(this, x, y, jac, args)
 
     ! Finite Difference Approximation: J(i,j) = df(i) / dy(j)
     call this%allocate_workspace(ndof, nthreads)
-    call this%compute_rhs(x, y, this%m_fwork, args)
-    if (nthreads == 1) then
-        call this%fd_jacobian_serial(x, y, jac, args)
-    else
-        call this%fd_jacobian_parallel(x, y, jac, nthreads, args)
+    call this%compute_rhs(x, y, this%m_fwork, err = status, args = args)
+    this%m_jacobian_function_evaluations = 1
+    if (status%error_flag /= 0) then
+        call report_callback_error(status, err)
+        return
     end if
-    this%m_jacobian_function_evaluations = ndof + 1
+    if (nthreads == 1) then
+        call this%fd_jacobian_serial(x, y, jac, err = status, args = args)
+    else
+        call this%fd_jacobian_parallel(x, y, jac, nthreads, err = status, args = args)
+    end if
+    call report_callback_error(status, err)
 contains
     subroutine evaluate_ad(state, derivative, args_)
         type(dual), intent(in) :: state(:)
@@ -659,29 +920,33 @@ contains
 end subroutine
 
 ! ------------------------------------------------------------------------------
-subroutine oc_fd_jacobian_serial(this, x, y, jac, args)
+subroutine oc_fd_jacobian_serial(this, x, y, jac, err, args)
     ! Forward-difference Jacobian columns computed without OpenMP.  Assumes
     ! m_fwork holds f(x,y) and the workspace has been allocated.
     class(ode_container), intent(inout) :: this
     real(real64), intent(in) :: x
     real(real64), intent(in), dimension(:) :: y
     real(real64), intent(out), dimension(:,:) :: jac
+    type(ode_callback_error), intent(out) :: err
     class(*), intent(in), optional :: args
     integer :: i
     real(real64) :: h
 
+    err = ode_callback_error()
     h = this%get_finite_difference_step()
     this%m_jwork(:,1) = y
     do i = 1, size(y)
         this%m_jwork(i,1) = y(i) + h
-        call this%compute_rhs(x, this%m_jwork(:,1), jac(:,i), args)
+        call this%compute_rhs(x, this%m_jwork(:,1), jac(:,i), err = err, args = args)
+        this%m_jacobian_function_evaluations = this%m_jacobian_function_evaluations + 1
+        if (err%error_flag /= 0) return
         jac(:,i) = (jac(:,i) - this%m_fwork) / h
         this%m_jwork(i,1) = y(i)
     end do
 end subroutine
 
 ! ------------------------------------------------------------------------------
-subroutine oc_fd_jacobian_parallel(this, x, y, jac, nthreads, args)
+subroutine oc_fd_jacobian_parallel(this, x, y, jac, nthreads, err, args)
     ! Forward-difference Jacobian columns distributed across OpenMP threads,
     ! each perturbing its own m_jwork column.  Assumes m_fwork holds f(x,y).
     class(ode_container), intent(inout) :: this
@@ -689,10 +954,13 @@ subroutine oc_fd_jacobian_parallel(this, x, y, jac, nthreads, args)
     real(real64), intent(in), dimension(:) :: y
     real(real64), intent(out), dimension(:,:) :: jac
     integer, intent(in) :: nthreads
+    type(ode_callback_error), intent(out) :: err
     class(*), intent(in), optional :: args
     integer :: i, tid
     real(real64) :: h
+    type(ode_callback_error) :: column_status(size(y))
 
+    err = ode_callback_error()
     h = this%get_finite_difference_step()
     !$omp parallel num_threads(nthreads) default(shared) private(i, tid)
     tid = omp_get_thread_num() + 1
@@ -700,12 +968,30 @@ subroutine oc_fd_jacobian_parallel(this, x, y, jac, nthreads, args)
     !$omp do schedule(static)
     do i = 1, size(y)
         this%m_jwork(i,tid) = y(i) + h
-        call this%compute_rhs(x, this%m_jwork(:,tid), jac(:,i), args)
-        jac(:,i) = (jac(:,i) - this%m_fwork) / h
+        call this%compute_rhs(x, this%m_jwork(:,tid), jac(:,i), err = column_status(i), args = args)
+        if (column_status(i)%error_flag == 0) jac(:,i) = (jac(:,i) - this%m_fwork) / h
         this%m_jwork(i,tid) = y(i)
     end do
     !$omp end do
     !$omp end parallel
+    this%m_jacobian_function_evaluations = this%m_jacobian_function_evaluations + size(y)
+    do i = 1, size(y)
+        if (column_status(i)%error_flag /= 0) then
+            err = column_status(i)
+            return
+        end if
+    end do
+end subroutine
+
+! ------------------------------------------------------------------------------
+subroutine report_callback_error(status, err)
+    type(ode_callback_error), intent(in) :: status
+    type(ode_callback_error), intent(out), optional :: err
+    if (present(err)) then
+        err = status
+    else if (status%error_flag /= 0) then
+        error stop status%error_flag
+    end if
 end subroutine
 
 ! ------------------------------------------------------------------------------
@@ -752,7 +1038,8 @@ function oc_use_finite_difference_jacobian(this) result(rst)
         !! True if a finite difference approximation is being utilized; else,
         !! false.
 
-    rst = .not.associated(this%jacobian) .and. .not.associated(this%fcn_ad)
+    rst = .not.associated(this%jacobian) .and. .not.associated(this%jacobian_aware) .and. &
+        .not.associated(this%fcn_ad) .and. .not.associated(this%fcn_ad_aware)
 end function
 
 ! ------------------------------------------------------------------------------
@@ -767,10 +1054,12 @@ subroutine oc_alloc_ad_workspace(this, ndof)
 end subroutine
 
 ! ------------------------------------------------------------------------------
-subroutine oc_time_derivative(this, x, y, f, dfdx, args)
+subroutine oc_time_derivative(this, x, y, f, dfdx, args, err)
     !! Computes partial df/dx with y fixed, using one RHS callback evaluation.
     !! AD seeds x only. Real callbacks use a forward difference with the
     !! supplied unperturbed RHS f. Mass-matrix derivatives are not included.
+    !! On callback failure, dfdx is undefined; the status is returned in err,
+    !! or stops execution when err is omitted.
     class(ode_container), intent(inout) :: this
         !! The model to differentiate.
     real(real64), intent(in) :: x
@@ -781,19 +1070,48 @@ subroutine oc_time_derivative(this, x, y, f, dfdx, args)
         !! Partial time derivative, with the same length as y.
     class(*), intent(in), optional :: args
         !! User-owned callback data, forwarded unchanged.
+    type(ode_callback_error), intent(out), optional :: err
+        !! Optional callback failure information.
     real(real64) :: h
+    type(ode_callback_error) :: status
 
-    if (size(f) /= size(y) .or. size(dfdx) /= size(y)) error stop DIFFEQ_ARRAY_SIZE_ERROR
-    if (.not.this%get_is_ode_defined()) error stop DIFFEQ_NULL_POINTER_ERROR
-    if (associated(this%fcn_ad)) then
+    status = ode_callback_error()
+    if (present(err)) err = status
+    if (size(f) /= size(y) .or. size(dfdx) /= size(y)) then
+        call report_callback_error(ode_callback_error(DIFFEQ_ARRAY_SIZE_ERROR), err)
+        return
+    end if
+    if (count([associated(this%fcn), associated(this%fcn_ad), &
+        associated(this%fcn_aware), associated(this%fcn_ad_aware)]) > 1) then
+        call report_callback_error(ode_callback_error(DIFFEQ_INVALID_OPERATION_ERROR), err)
+        return
+    end if
+    if (.not.this%get_is_ode_defined()) then
+        call report_callback_error(ode_callback_error(DIFFEQ_NULL_POINTER_ERROR), err)
+        return
+    end if
+    if (associated(this%fcn_ad) .or. associated(this%fcn_ad_aware)) then
         call this%allocate_ad_workspace(size(y))
         this%m_ad_work%xd(1:size(y)) = y
-        call this%fcn_ad(dual(x, 1.0d0), this%m_ad_work%xd(1:size(y)), &
-            this%m_ad_work%fd(1:size(y)), args)
+        if (associated(this%fcn_ad)) then
+            call this%fcn_ad(dual(x, 1.0d0), this%m_ad_work%xd(1:size(y)), &
+                this%m_ad_work%fd(1:size(y)), args = args)
+        else
+            call this%fcn_ad_aware(dual(x, 1.0d0), this%m_ad_work%xd(1:size(y)), &
+                this%m_ad_work%fd(1:size(y)), err = status, args = args)
+        end if
+        if (status%error_flag /= 0) then
+            call report_callback_error(status, err)
+            return
+        end if
         dfdx = this%m_ad_work%fd(1:size(y))%dx
     else
         h = this%get_finite_difference_step()
-        call this%compute_rhs(x + h, y, dfdx, args)
+        call this%compute_rhs(x + h, y, dfdx, err = status, args = args)
+        if (status%error_flag /= 0) then
+            call report_callback_error(status, err)
+            return
+        end if
         dfdx = (dfdx - f) / h
     end if
 end subroutine
@@ -833,17 +1151,21 @@ function oc_get_is_ode_defined(this) result(rst)
     logical :: rst
         !! True if the ODE routine has been defined; else, false.
 
-    if (associated(this%fcn) .and. associated(this%fcn_ad)) then
+    if (count([associated(this%fcn), associated(this%fcn_ad), &
+        associated(this%fcn_aware), associated(this%fcn_ad_aware)]) > 1) then
         error stop DIFFEQ_INVALID_OPERATION_ERROR
     end if
-    rst = associated(this%fcn) .or. associated(this%fcn_ad)
+    rst = associated(this%fcn) .or. associated(this%fcn_ad) .or. &
+        associated(this%fcn_aware) .or. associated(this%fcn_ad_aware)
 end function
 
 ! ------------------------------------------------------------------------------
-subroutine oc_eval_rhs(this, x, y, dydx, args)
-    !! Evaluates fcn or fcn_ad. AD inputs have zero seeds and only output values
-    !! are extracted. Missing callbacks cause DIFFEQ_NULL_POINTER_ERROR;
-    !! assigning both representations causes DIFFEQ_INVALID_OPERATION_ERROR.
+subroutine oc_eval_rhs(this, x, y, dydx, err, args)
+    !! Evaluates fcn, fcn_aware, fcn_ad, or fcn_ad_aware. AD inputs have zero
+    !! seeds and only output values are extracted. Missing callbacks cause
+    !! DIFFEQ_NULL_POINTER_ERROR; assigning multiple representations causes
+    !! DIFFEQ_INVALID_OPERATION_ERROR.  Any errors will be returned through
+    !! the `err` argument.
     class(ode_container), intent(inout) :: this
         !! The [[ode_container]] object.
     real(real64), intent(in) :: x
@@ -854,51 +1176,76 @@ subroutine oc_eval_rhs(this, x, y, dydx, args)
     real(real64), intent(out), dimension(:) :: dydx
         !! An N-element array where the derivative values will be
         !! written.
+    type(ode_callback_error), intent(out) :: err
+        !! A mechanism to comunicate right-hand-side errors to the solver.
     class(*), intent(in), optional :: args
         !! An optional argument that can be used to pass information
         !! in and out of the routine.
 
-    if (size(dydx) /= size(y)) error stop DIFFEQ_ARRAY_SIZE_ERROR
-    if (.not.this%get_is_ode_defined()) error stop DIFFEQ_NULL_POINTER_ERROR
-    if (associated(this%fcn_ad)) then
+    err = ode_callback_error()
+    if (size(dydx) /= size(y)) then
+        err = ode_callback_error(DIFFEQ_ARRAY_SIZE_ERROR, .true.)
+        return
+    end if
+    if (count([associated(this%fcn), associated(this%fcn_ad), &
+        associated(this%fcn_aware), associated(this%fcn_ad_aware)]) > 1) then
+        err = ode_callback_error(DIFFEQ_INVALID_OPERATION_ERROR)
+        return
+    end if
+    if (.not.this%get_is_ode_defined()) then
+        err = ode_callback_error(DIFFEQ_NULL_POINTER_ERROR, .true.)
+        return
+    end if
+    if (associated(this%fcn_ad) .or. associated(this%fcn_ad_aware)) then
         call this%allocate_ad_workspace(size(y))
         this%m_ad_work%xd(1:size(y)) = y
-        call this%fcn_ad(dual(x, 0.0d0), this%m_ad_work%xd(1:size(y)), &
-            this%m_ad_work%fd(1:size(y)), args)
+        if (associated(this%fcn_ad)) then
+            call this%fcn_ad(dual(x, 0.0d0), this%m_ad_work%xd(1:size(y)), &
+                this%m_ad_work%fd(1:size(y)), args)
+        else
+            call this%fcn_ad_aware(dual(x, 0.0d0), &
+                this%m_ad_work%xd(1:size(y)), this%m_ad_work%fd(1:size(y)), &
+                err = err, args = args)
+        end if
+        if (err%error_flag /= 0) return
         dydx = this%m_ad_work%fd(1:size(y))%x
     else
-        call this%fcn(x, y, dydx, args = args)
+        if (associated(this%fcn)) then
+            call this%fcn(x, y, dydx, args = args)
+        else
+            call this%fcn_aware(x, y, dydx, err = err, args = args)
+        end if
     end if
 end subroutine
 
 ! ------------------------------------------------------------------------------
 function oc_has_mass_matrix(this) result(rst)
-    !! Returns true if the problem utilizes a mass matrix.
+    !! Returns true if an ordinary or status-aware dense mass callback is set.
     class(ode_container), intent(in) :: this
         !! The [[ode_container]] object.
     logical :: rst
         !! True if a mass matrix is utilized; else, false.
 
-    rst = associated(this%mass_matrix)
+    rst = associated(this%mass_matrix) .or. associated(this%mass_matrix_aware)
 end function
 
 ! ------------------------------------------------------------------------------
 function oc_has_sparse_mass_matrix(this) result(rst)
-    !! Returns true if a sparse mass matrix routine has been assigned.
+    !! Returns true if an ordinary or status-aware sparse mass callback is set.
     class(ode_container), intent(in) :: this
         !! The [[ode_container]] object.
     logical :: rst
         !! True if a sparse mass matrix is utilized; else, false.
 
-    rst = associated(this%sparse_mass_matrix)
+    rst = associated(this%sparse_mass_matrix) .or. associated(this%sparse_mass_matrix_aware)
 end function
 
 ! ------------------------------------------------------------------------------
-subroutine oc_eval_sparse_mass_matrix(this, x, y, m, args)
+subroutine oc_eval_sparse_mass_matrix(this, x, y, m, args, err)
     use linalg, only : csr_matrix
-    !! Evaluates the sparse mass matrix defined by 'sparse_mass_matrix'.
+    !! Evaluates the ordinary or status-aware sparse mass matrix callback.
     !! Derived types may override this to supply a matrix that is not
-    !! assigned directly to the pointer.
+    !! assigned directly to the pointer. The output is undefined on failure.
     class(ode_container), intent(inout) :: this
         !! The [[ode_container]] object.
     real(real64), intent(in) :: x
@@ -909,28 +1256,40 @@ subroutine oc_eval_sparse_mass_matrix(this, x, y, m, args)
         !! The sparse mass matrix.
     class(*), intent(in), optional :: args
         !! Optional user-owned parameters forwarded to the callback.
+    type(ode_callback_error), intent(out), optional :: err
+        !! Failure status; execution stops on failure if omitted.
+    type(ode_callback_error) :: status
 
-    if (.not.associated(this%sparse_mass_matrix)) error stop DIFFEQ_NULL_POINTER_ERROR
-    call this%sparse_mass_matrix(x, y, m, args = args)
+    status = ode_callback_error()
+    if (associated(this%sparse_mass_matrix) .and. associated(this%sparse_mass_matrix_aware)) then
+        status = ode_callback_error(DIFFEQ_INVALID_OPERATION_ERROR)
+    else if (associated(this%sparse_mass_matrix)) then
+        call this%sparse_mass_matrix(x, y, m, args = args)
+    else if (associated(this%sparse_mass_matrix_aware)) then
+        call this%sparse_mass_matrix_aware(x, y, m, err = status, args = args)
+    else
+        status = ode_callback_error(DIFFEQ_NULL_POINTER_ERROR)
+    end if
+    call report_callback_error(status, err)
 end subroutine
 
 ! ------------------------------------------------------------------------------
 function oc_has_sparse_jacobian(this) result(rst)
-    !! Returns true if a sparse Jacobian routine has been assigned.
+    !! Returns true if an ordinary or status-aware sparse Jacobian is set.
     class(ode_container), intent(in) :: this
         !! The [[ode_container]] object.
     logical :: rst
         !! True if a sparse Jacobian is utilized; else, false.
 
-    rst = associated(this%sparse_jacobian)
+    rst = associated(this%sparse_jacobian) .or. associated(this%sparse_jacobian_aware)
 end function
 
 ! ------------------------------------------------------------------------------
-subroutine oc_eval_sparse_jacobian(this, x, y, jac, args)
+subroutine oc_eval_sparse_jacobian(this, x, y, jac, args, err)
     use linalg, only : csr_matrix
-    !! Evaluates the sparse Jacobian defined by 'sparse_jacobian'.  Derived
+    !! Evaluates the ordinary or status-aware sparse Jacobian. Derived
     !! types may override this to supply a Jacobian that is not assigned
-    !! directly to the pointer.
+    !! directly to the pointer. The output is undefined on failure.
     class(ode_container), intent(inout) :: this
         !! The [[ode_container]] object.
     real(real64), intent(in) :: x
@@ -941,17 +1300,28 @@ subroutine oc_eval_sparse_jacobian(this, x, y, jac, args)
         !! The sparse Jacobian.
     class(*), intent(in), optional :: args
         !! Optional user-owned parameters forwarded to the callback.
+    type(ode_callback_error), intent(out), optional :: err
+        !! Failure status; execution stops on failure if omitted.
+    type(ode_callback_error) :: status
 
-    if (.not.associated(this%sparse_jacobian)) error stop DIFFEQ_NULL_POINTER_ERROR
-    call this%sparse_jacobian(x, y, jac, args = args)
+    status = ode_callback_error()
+    if (associated(this%sparse_jacobian) .and. associated(this%sparse_jacobian_aware)) then
+        status = ode_callback_error(DIFFEQ_INVALID_OPERATION_ERROR)
+    else if (associated(this%sparse_jacobian)) then
+        call this%sparse_jacobian(x, y, jac, args = args)
+    else if (associated(this%sparse_jacobian_aware)) then
+        call this%sparse_jacobian_aware(x, y, jac, err = status, args = args)
+    else
+        status = ode_callback_error(DIFFEQ_NULL_POINTER_ERROR)
+    end if
+    call report_callback_error(status, err)
 end subroutine
 
 ! ------------------------------------------------------------------------------
-subroutine oc_eval_mass_matrix(this, x, y, m, args)
+subroutine oc_eval_mass_matrix(this, x, y, m, args, err)
     use linalg, only : identity
-    !! Evaluates the mass matrix defined by the function pointer 'mass_matrix'.
-    !! If no function is assigned to 'mass_matrix' this routine returns an
-    !! appropriately sized identity matrix.
+    !! Evaluates the ordinary or status-aware dense mass callback. If neither
+    !! is assigned, returns an identity matrix. Output is undefined on failure.
     class(ode_container), intent(inout) :: this
         !! The [[ode_container]] object.
     real(real64), intent(in) :: x
@@ -964,14 +1334,25 @@ subroutine oc_eval_mass_matrix(this, x, y, m, args)
     class(*), intent(in), optional :: args
         !! An optional argument that can be used to pass information
         !! in and out of the routine.
+    type(ode_callback_error), intent(out), optional :: err
+        !! Failure status; execution stops on failure if omitted.
 
     integer :: n
+    type(ode_callback_error) :: status
     n = size(y)
-    if (associated(this%mass_matrix)) then
+    status = ode_callback_error()
+    if (size(m,1) /= n .or. size(m,2) /= n) then
+        status = ode_callback_error(DIFFEQ_MATRIX_SIZE_ERROR)
+    else if (associated(this%mass_matrix) .and. associated(this%mass_matrix_aware)) then
+        status = ode_callback_error(DIFFEQ_INVALID_OPERATION_ERROR)
+    else if (associated(this%mass_matrix)) then
         call this%mass_matrix(x, y, m, args = args)
+    else if (associated(this%mass_matrix_aware)) then
+        call this%mass_matrix_aware(x, y, m, err = status, args = args)
     else
         m = identity(n)
     end if
+    call report_callback_error(status, err)
 end subroutine
 
 ! ------------------------------------------------------------------------------
@@ -982,7 +1363,8 @@ function oc_is_event_fcn_defined(this) result(rst)
     logical :: rst
         !! True if the event function has been defined; else, false.
 
-    rst = associated(this%event_function)
+    rst = associated(this%event_function) .or. &
+        associated(this%event_function_aware)
 end function
 
 ! ------------------------------------------------------------------------------
@@ -1003,6 +1385,43 @@ subroutine oc_set_event_eqn_count(this, x)
     integer, intent(in) :: x
         !! The equation count.
     this%m_nevents = x
+end subroutine
+
+! ------------------------------------------------------------------------------
+subroutine oc_eval_event_fcn(this, x, y, f, err, args)
+    !! Evaluates the ordinary or status-aware event callback. Assign at most
+    !! one of the two callbacks. Event values are undefined on failure.
+    class(ode_container), intent(inout) :: this
+        !! The [[ode_container]] object.
+    real(real64), intent(in) :: x
+        !! The current value of the independent variable.
+    real(real64), intent(in), dimension(:) :: y
+        !! An N-element array containing the current state vector.
+    real(real64), intent(out), dimension(:) :: f
+        !! An M-element array containing the values of the event
+        !! functions.  The solver attempts to find the situation
+        !! where f equals zero thereby signaling an event.  Notice, M
+        !! need not equal N (N is the number of state variables).
+    type(ode_callback_error), intent(out) :: err
+        !! Callback error status.
+    class(*), intent(in), optional :: args
+        !! An optional argument that can be used to pass information
+        !! in and out of the routine.
+
+    err = ode_callback_error()
+    if (associated(this%event_function) .and. associated(this%event_function_aware)) then
+        err = ode_callback_error(DIFFEQ_INVALID_OPERATION_ERROR, .true.)
+        return
+    end if
+
+    if (associated(this%event_function)) then
+        call this%event_function(x, y, f, args = args)
+    else if (associated(this%event_function_aware)) then
+        call this%event_function_aware(x, y, f, err, args = args)
+    else
+        err = ode_callback_error(DIFFEQ_NULL_POINTER_ERROR, .true.)
+        return
+    end if
 end subroutine
 
 ! ******************************************************************************
@@ -1350,8 +1769,10 @@ function oi_next_step(this, e, eold, h, x) result(rst)
 end function
 
 ! ------------------------------------------------------------------------------
-subroutine oi_initial_step(this, sys, xo, xf, yo, fo, h, args)
-    !! Computes an estimate of an initial step size.
+subroutine oi_initial_step(this, sys, xo, xf, yo, fo, h, args, err)
+    !! Computes an estimate of an initial step size. If the RHS callback fails,
+    !! fo and h are undefined and the failure is returned through err, or
+    !! execution stops when err is omitted.
     class(ode_integrator), intent(inout) :: this
         !! The ode_integrator object.
     class(ode_container), intent(inout) :: sys
@@ -1369,15 +1790,19 @@ subroutine oi_initial_step(this, sys, xo, xf, yo, fo, h, args)
     class(*), intent(in), optional :: args
         !! An optional argument that can be used to pass information
         !! in and out of the differential equation subroutine.
+    type(ode_callback_error), intent(out), optional :: err
+        !! Optional callback failure information.
 
     ! Local Variables
     integer :: i, n
     real(real64) :: dx, derivative_norm
     real(real64), dimension(size(yo)) :: tol
+    type(ode_callback_error) :: status
 
     ! Use a very basic estimate of an initial step size.  The catch is that a
     ! single function evaluation must be made; however, this is likely needed
     ! in the first place, so no real extra work is necessary.
+    if (present(err)) err = ode_callback_error()
     n = size(yo)
     if (allocated(this%m_abstols)) then
         if (size(this%m_abstols) /= n) error stop DIFFEQ_ARRAY_SIZE_ERROR
@@ -1390,7 +1815,12 @@ subroutine oi_initial_step(this, sys, xo, xf, yo, fo, h, args)
         tol(i) = max(this%get_absolute_tolerance(i), &
             this%get_relative_tolerance(i))
     end do
-    call sys%compute_rhs(xo, yo, fo, args)
+    call sys%compute_rhs(xo, yo, fo, err = status, args = args)
+    call this%log_function_evaluation()
+    if (status%error_flag /= 0) then
+        call report_callback_error(status, err)
+        return
+    end if
     derivative_norm = norm2(fo / tol)
     if (derivative_norm > 0.0d0) then
         h = min(abs(dx), 2.0d0 / derivative_norm)
@@ -1399,7 +1829,6 @@ subroutine oi_initial_step(this, sys, xo, xf, yo, fo, h, args)
     end if
     h = min(h, this%get_maximum_step_size())
     h = sign(h, dx)
-    call this%log_function_evaluation()
 end subroutine
 
 ! ------------------------------------------------------------------------------
@@ -1692,8 +2121,8 @@ subroutine oes_set_tol(this, x)
 end subroutine
 
 ! ------------------------------------------------------------------------------
-function oes_find_event(this, fcn, integrator, neqn, x1, y1, x2, y2, x, y, &
-    args) result(rst)
+function oes_find_event(this, sys, integrator, neqn, x1, y1, x2, y2, x, y, &
+    args, err) result(rst)
     !! Attempts to find an event via Brent's method for root finding for each
     !! of the M event equations (M does not have to be equal to the number
     !! of state equations).  If no events are found, this function simply
@@ -1703,12 +2132,13 @@ function oes_find_event(this, fcn, integrator, neqn, x1, y1, x2, y2, x, y, &
     !! integration restarted at an event can advance; a root at the terminal
     !! bound is still reported.
     !!
-    !! If no event function has been defined a DIFFEQ_NULL_POINTER_ERROR is
-    !! thrown.
+    !! A callback failure returns false with NaN outputs and its status in
+    !! `err`, or stops execution if `err` is omitted. Failure statistics count
+    !! evaluations, including the failing call, for the failing channel.
     class(ode_event_solver), intent(inout) :: this
         !! The [[ode_event_solver]] object.
-    procedure(ode_event_function), intent(in), pointer :: fcn
-        !! The [[ode_event_function]].
+    class(ode_container), intent(inout) :: sys
+        !! Container providing the event function.
     class(ode_integrator), intent(in) :: integrator
         !! The [[ode_integrator]] being used to integrate the ODE's.
     integer, intent(in) :: neqn
@@ -1720,7 +2150,7 @@ function oes_find_event(this, fcn, integrator, neqn, x1, y1, x2, y2, x, y, &
         !! The N-element state vector at x1.
     real(real64), intent(in) :: x2
         !! The terminal bound of the search region.  This value must be
-        !! different than x2 by an amount larger than machine epsilon; else,
+        !! different than x1 by an amount larger than machine epsilon; else,
         !! a DIFFEQ_INVALID_OPERATION_ERROR is thrown.
     real(real64), intent(in), dimension(:) :: y2
         !! The N-element state vector at x2.  This array must be sized to match
@@ -1735,6 +2165,8 @@ function oes_find_event(this, fcn, integrator, neqn, x1, y1, x2, y2, x, y, &
     class(*), intent(in), optional :: args
         !! An optional argument that can be used to pass information in and out
         !! of the routine.
+    type(ode_callback_error), intent(out), optional :: err
+        !! Callback status; omitted status causes failures to stop execution.
     logical :: rst
         !! True if the process converged to a root; else, false.
 
@@ -1745,6 +2177,7 @@ function oes_find_event(this, fcn, integrator, neqn, x1, y1, x2, y2, x, y, &
     real(real64), allocatable, dimension(:) :: xs
     real(real64), allocatable, dimension(:,:) :: ys
     logical, allocatable, dimension(:) :: found_event
+    type(ode_callback_error) :: status
 
     ! Input Validation
     nstates = size(y1)
@@ -1764,6 +2197,7 @@ function oes_find_event(this, fcn, integrator, neqn, x1, y1, x2, y2, x, y, &
     x = ieee_value(0.0d0, ieee_quiet_nan)
     y = ieee_value(0.0d0, ieee_quiet_nan)
     rst = .false.
+    if (present(err)) err = ode_callback_error()
 
     ! Reset the iteration statistics information
     this%solver_statistics%event_index = 0
@@ -1772,8 +2206,14 @@ function oes_find_event(this, fcn, integrator, neqn, x1, y1, x2, y2, x, y, &
 
     ! Locate events
     do i = 1, neqn
-        found_event(i) = this%find_channel_event(fcn, integrator, i, neqn, &
-            x1, y1, x2, y2, xs(i), ys(:,i), niter(i), neval(i), args = args)
+        found_event(i) = this%find_channel_event(sys, integrator, i, neqn, &
+            x1, y1, x2, y2, xs(i), ys(:,i), niter(i), neval(i), status, args = args)
+        if (status%error_flag /= 0) then
+            this%solver_statistics%function_evaluations = neval(i)
+            this%solver_statistics%iteration_count = niter(i)
+            call report_callback_error(status, err)
+            return
+        end if
     end do
     rst = any(found_event)
     if (.not.rst) return
@@ -1800,8 +2240,38 @@ function oes_find_event(this, fcn, integrator, neqn, x1, y1, x2, y2, x, y, &
 end function
 
 ! ------------------------------------------------------------------------------
-function oes_find_single_channel_event(this, fcn, integrator, index, nevents, &
-    x1, y1, x2, y2, x, y, niter, neval, args) result(rst)
+function oes_find_event_legacy(this, fcn, integrator, neqn, x1, y1, x2, y2, x, y, &
+    args, err) result(rst)
+    !! Legacy callback form of `find_event`, dispatched through a container.
+    !! It has the same output, error, and statistics behavior as the
+    !! container-based form.
+    class(ode_event_solver), intent(inout) :: this
+        !! The event solver.
+    procedure(ode_event_function), intent(in), pointer :: fcn
+        !! Ordinary event callback.
+    class(ode_integrator), intent(in) :: integrator
+        !! Integrator providing the accepted-step interpolant.
+    integer, intent(in) :: neqn
+        !! Number of event equations.
+    real(real64), intent(in) :: x1, y1(:), x2, y2(:)
+        !! Search bounds and their corresponding state vectors.
+    real(real64), intent(out) :: x, y(:)
+        !! Event coordinate and state, or NaNs when no event is returned.
+    class(*), intent(in), optional :: args
+        !! Optional callback argument.
+    type(ode_callback_error), intent(out), optional :: err
+        !! Callback status; omitted status causes failures to stop execution.
+    logical :: rst
+        !! True if an event was found.
+    type(ode_container) :: sys
+
+    sys%event_function => fcn
+    rst = this%oes_find_event(sys, integrator, neqn, x1, y1, x2, y2, x, y, args, err)
+end function
+
+! ------------------------------------------------------------------------------
+function oes_find_single_channel_event(this, sys, integrator, index, nevents, &
+    x1, y1, x2, y2, x, y, niter, neval, err, args) result(rst)
     !! Performs the root finding iteration process via Brent's method for a
     !! single channel.  As this routine is intended to stay private, there is
     !! no error checking that is performed.  However, there is a call to other
@@ -1811,8 +2281,8 @@ function oes_find_single_channel_event(this, fcn, integrator, index, nevents, &
     !! inputs supplied to this routine.
     class(ode_event_solver), intent(in) :: this
         !! The [[ode_event_solver]] object.
-    procedure(ode_event_function), intent(in), pointer :: fcn
-        !! The [[ode_event_function]].
+    class(ode_container), intent(inout) :: sys
+        !! Container providing the event function.
     class(ode_integrator), intent(in) :: integrator
         !! The [[ode_integrator]] being used to integrate the ODE's.
     integer, intent(in) :: index
@@ -1837,6 +2307,8 @@ function oes_find_single_channel_event(this, fcn, integrator, index, nevents, &
         !! The number of iterations taken.
     integer, intent(out) :: neval
         !! The number of event function evaluations taken.
+    type(ode_callback_error), intent(out) :: err
+        !! Callback status.
     class(*), intent(in), optional :: args
         !! An optional argument that can be used to pass information in and out
         !! of the routine.
@@ -1854,6 +2326,8 @@ function oes_find_single_channel_event(this, fcn, integrator, index, nevents, &
     x = ieee_value(0.0d0, ieee_quiet_nan)
     y = ieee_value(0.0d0, ieee_quiet_nan)
     niter = 0
+    neval = 0
+    err = ode_callback_error()
     maxiter = this%get_max_allowed_iterations()
     eps = epsilon(eps)
     tol = this%get_solver_tolerance()
@@ -1866,9 +2340,12 @@ function oes_find_single_channel_event(this, fcn, integrator, index, nevents, &
     )
 
     ! Evaluate the event functions.
-    call fcn(x1, y1, g1, args = args)
-    call fcn(x2, y2, g2, args = args)
-    neval = 2
+    call sys%evaluate_event_function(x1, y1, g1, err, args = args)
+    neval = neval + 1
+    if (err%error_flag /= 0) return
+    call sys%evaluate_event_function(x2, y2, g2, err, args = args)
+    neval = neval + 1
+    if (err%error_flag /= 0) return
 
     ! Test to see if a root exists within this range for this index
     if (.not.this%is_event_suspected(g1, g2, index)) then
@@ -1963,9 +2440,10 @@ function oes_find_single_channel_event(this, fcn, integrator, index, nevents, &
             b = b + sign(tol1, xm)
         end if
         call integrator%evaluate_dense(b, yinterp)
-        call fcn(b, yinterp, g, args = args)
-        fb = g(index)
+        call sys%evaluate_event_function(b, yinterp, g, err, args = args)
         neval = neval + 1
+        if (err%error_flag /= 0) return
+        fb = g(index)
     end do
 
     if (rst) then

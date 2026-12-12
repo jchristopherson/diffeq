@@ -34,7 +34,7 @@ module sparse_chain_model
     !! the sparse-Jacobian methods. BDF therefore uses its sparse Newton
     !! iteration for the full 2N+2M index-1 system.
     use iso_fortran_env, only : real64
-    use diffeq, only : ggl_container
+    use diffeq, only : ggl_container, ode_callback_error
     use linalg, only : csr_matrix, create_csr_matrix
     implicit none
     private
@@ -119,7 +119,7 @@ contains
     end subroutine
 
 ! ------------------------------------------------------------------------------
-    subroutine chain_sparse_jacobian(this, x, y, jac, args)
+    subroutine chain_sparse_jacobian(this, x, y, jac, args, err)
         !! Computes the sparse augmented GGL Jacobian with colored central
         !! differences.
         !!
@@ -137,6 +137,8 @@ contains
             !! The sparse Jacobian of the augmented right-hand side.
         class(*), intent(in), optional :: args
             !! Unused user arguments, forwarded to the RHS.
+        type(ode_callback_error), intent(out), optional :: err
+            !! Callback status; omitted status causes failures to stop execution.
 
         integer, parameter :: window_rows = (2 * halo + 1) * 6
         real(real64) :: shifted(nstate), plus(nstate), minus(nstate), step(nstate)
@@ -144,6 +146,7 @@ contains
         integer :: rows(window_rows * nstate), cols(window_rows * nstate)
         real(real64) :: vals(window_rows * nstate)
         integer :: column, color, owner, family, i, k, nnz
+        type(ode_callback_error) :: status
 
         this%jacobian_calls = this%jacobian_calls + 1
         do column = 1, nstate
@@ -157,10 +160,24 @@ contains
         do color = 1, ncolors
             shifted = y
             where (color_of == color) shifted = y + step
-            call this%compute_rhs(x, shifted, plus, args)
+            call this%compute_rhs(x, shifted, plus, err=status, args=args)
+            if (status%error_flag /= 0) then
+                if (present(err)) then
+                    err = status
+                    return
+                end if
+                error stop status%error_flag
+            end if
             shifted = y
             where (color_of == color) shifted = y - step
-            call this%compute_rhs(x, shifted, minus, args)
+            call this%compute_rhs(x, shifted, minus, err=status, args=args)
+            if (status%error_flag /= 0) then
+                if (present(err)) then
+                    err = status
+                    return
+                end if
+                error stop status%error_flag
+            end if
 
             do column = 1, nstate
                 if (color_of(column) /= color) cycle

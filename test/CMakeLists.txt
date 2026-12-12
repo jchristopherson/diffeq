@@ -41,6 +41,11 @@ add_executable(diffeq_ad_integration_tests diffeq_ad_integration_tests.f90)
 target_link_libraries(diffeq_ad_integration_tests diffeq)
 add_test(NAME diffeq_ad_integration_tests COMMAND $<TARGET_FILE:diffeq_ad_integration_tests> serial)
 add_test(NAME diffeq_ad_parallel_tests COMMAND $<TARGET_FILE:diffeq_ad_integration_tests> parallel)
+add_executable(diffeq_callback_status_tests diffeq_callback_status_tests.f90)
+target_link_libraries(diffeq_callback_status_tests diffeq)
+add_test(NAME diffeq_callback_status_tests COMMAND $<TARGET_FILE:diffeq_callback_status_tests>)
+add_test(NAME diffeq_callback_status_omitted COMMAND $<TARGET_FILE:diffeq_callback_status_tests> omitted)
+set_tests_properties(diffeq_callback_status_omitted PROPERTIES WILL_FAIL TRUE)
 foreach(error_case both_rhs both_jacobian both_solve both_inquiry both_time
     rhs_size jacobian_size time_size missing_rhs ggl_ad ggl_ad_jacobian
     zero_threads negative_threads)
@@ -71,7 +76,8 @@ endforeach()
 add_executable(diffeq_event_tests diffeq_event_tests.f90)
 target_link_libraries(diffeq_event_tests diffeq)
 add_test(NAME diffeq_event_tests COMMAND $<TARGET_FILE:diffeq_event_tests>)
-foreach(error_case neqn equal_bounds y2_size y_size bracket_size bracket_index)
+foreach(error_case neqn equal_bounds y2_size y_size bracket_size bracket_index
+    omitted_direct omitted_single omitted_multi)
     add_test(
         NAME diffeq_event_error_${error_case}
         COMMAND $<TARGET_FILE:diffeq_event_tests> ${error_case}
@@ -80,6 +86,8 @@ foreach(error_case neqn equal_bounds y2_size y_size bracket_size bracket_index)
 endforeach()
 
 foreach(error_case missing_ode short_grid step_limit tolerance_size
+    small_step_singlestep small_step_rosenbrock small_step_multistep
+    small_step_estimate small_step_rosenbrock_estimate
     bdf_step_exhaustion adams_step_exhaustion
     kc_newton_step_limit kc_newton_tolerance
     ggl_dimensions ggl_gains ggl_state_size ggl_rhs_size ggl_matrix_size

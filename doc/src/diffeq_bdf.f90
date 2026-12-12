@@ -203,7 +203,7 @@ subroutine bdf_prepare_for_solve(this)
 end subroutine
 
 ! ------------------------------------------------------------------------------
-subroutine bdf_predictor(this, sys, h, x, y, f, yn, fn, args)
+subroutine bdf_predictor(this, sys, h, x, y, f, yn, fn, args, err)
     !! Evaluates the predictor and forms the coefficients for the step.
     !!
     !! The prediction is the extrapolation to \(x + h\) of the polynomial
@@ -230,6 +230,8 @@ subroutine bdf_predictor(this, sys, h, x, y, f, yn, fn, args)
     real(real64), intent(out), dimension(:) :: fn
         !! An N-element array where this routine will write the next
         !! derivative estimate at x + h.
+    type(ode_callback_error), intent(out) :: err
+        !! Callback status; numerical outputs are undefined on failure.
     class(*), intent(in), optional :: args
         !! An optional argument that can be used to pass information in and out
         !! of the differential equation subroutine.
@@ -269,8 +271,9 @@ subroutine bdf_predictor(this, sys, h, x, y, f, yn, fn, args)
             this%m_historyDifferences(:,1:np))
         call evaluate_newton_polynomial(this%m_historyNodes(1:np), this%m_historyDifferences(:,1:np), x + h, yn)
     end if
-    call sys%compute_rhs(x + h, yn, fn, args)
+    call sys%compute_rhs(x + h, yn, fn, args = args, err = err)
     call this%log_function_evaluation()
+    if (err%error_flag /= 0) return
 
     ! Form the coefficients of the formula from the actual node locations
     this%m_nodes(1) = x + h
@@ -319,7 +322,7 @@ pure subroutine bdf_coefficients(t, c)
 end subroutine
 
 ! ------------------------------------------------------------------------------
-subroutine bdf_build_linear_system(this, sys, h, x, y, A, b, args)
+subroutine bdf_build_linear_system(this, sys, h, x, y, A, b, args, err)
     !! Builds the linearized system used to compute the solution for the
     !! implicit step via Newton iteration.
     !!
@@ -345,6 +348,8 @@ subroutine bdf_build_linear_system(this, sys, h, x, y, A, b, args)
         !! The N-by-N matrix \(A\), where \(A = \frac{\alpha_o}{h_n} M - J\).
     real(real64), intent(out), dimension(:) :: b
         !! The N-element right-hand-side vector for the linear system.
+    type(ode_callback_error), intent(out) :: err
+        !! Callback status; numerical outputs are undefined on failure.
     class(*), intent(in), optional, target :: args
         !! An optional argument that can be used to pass information in and out
         !! of the differential equation subroutine.
@@ -361,10 +366,12 @@ subroutine bdf_build_linear_system(this, sys, h, x, y, A, b, args)
     if (size(b) /= n) error stop DIFFEQ_ARRAY_SIZE_ERROR
 
     ! Evaluate the model
-    call sys%compute_jacobian(x, y, this%m_denseJac, args)
+    call sys%compute_jacobian(x, y, this%m_denseJac, args = args, err = err)
     call this%log_jacobian_evaluation()
     call this%log_function_evaluation(sys%get_jacobian_function_evaluations())
-    call this%evaluate_corrector_rhs(sys, h, x, y, b, args)
+    if (err%error_flag /= 0) return
+    call this%evaluate_corrector_rhs(sys, h, x, y, b, args = args, err = err)
+    if (err%error_flag /= 0) return
 
     ! Form the system.  Only the derivative of f contributes to the iteration
     ! matrix; the dependence of a state-dependent mass matrix upon y is
@@ -381,7 +388,7 @@ subroutine bdf_build_linear_system(this, sys, h, x, y, A, b, args)
 end subroutine
 
 ! ------------------------------------------------------------------------------
-subroutine bdf_build_sparse_linear_system(this, sys, h, x, y, A, b, args)
+subroutine bdf_build_sparse_linear_system(this, sys, h, x, y, A, b, args, err)
     !! Builds the linearized system used to compute the solution for the
     !! implicit step via Newton iteration.
     !!
@@ -407,6 +414,8 @@ subroutine bdf_build_sparse_linear_system(this, sys, h, x, y, A, b, args)
         !! The N-by-N matrix \(A\), where \(A = \frac{\alpha_o}{h_n} M - J\).
     real(real64), intent(out), dimension(:) :: b
         !! The N-element right-hand-side vector for the linear system.
+    type(ode_callback_error), intent(out) :: err
+        !! Callback status; numerical outputs are undefined on failure.
     class(*), intent(in), optional, target :: args
         !! An optional argument that can be used to pass information in and out
         !! of the differential equation subroutine.
@@ -423,11 +432,13 @@ subroutine bdf_build_sparse_linear_system(this, sys, h, x, y, A, b, args)
     if (size(b) /= n) error stop DIFFEQ_ARRAY_SIZE_ERROR
 
     ! Evaluate the model
-    call sys%compute_sparse_jacobian(x, y, jac, args = args)
-    if (size(jac, 1) /= n .or. size(jac, 2) /= n) error stop DIFFEQ_MATRIX_SIZE_ERROR
+    call sys%compute_sparse_jacobian(x, y, jac, args = args, err = err)
     call this%log_jacobian_evaluation()
     call this%log_function_evaluation(sys%get_jacobian_function_evaluations())
-    call this%evaluate_corrector_rhs(sys, h, x, y, b, args)
+    if (err%error_flag /= 0) return
+    if (size(jac, 1) /= n .or. size(jac, 2) /= n) error stop DIFFEQ_MATRIX_SIZE_ERROR
+    call this%evaluate_corrector_rhs(sys, h, x, y, b, args = args, err = err)
+    if (err%error_flag /= 0) return
 
     ! Form the system.  Only the derivative of f contributes to the iteration
     ! matrix; the dependence of a state-dependent mass matrix upon y is
@@ -442,7 +453,7 @@ subroutine bdf_build_sparse_linear_system(this, sys, h, x, y, A, b, args)
 end subroutine
 
 ! ------------------------------------------------------------------------------
-subroutine bdf_evaluate_corrector_rhs(this, sys, h, x, y, b, args)
+subroutine bdf_evaluate_corrector_rhs(this, sys, h, x, y, b, args, err)
     !! Computes the negative BDF corrector residual
     !! \(b = f(x,y) - M(x,y)(c_0 y+s)\) without computing a Jacobian.
     !! A state-dependent mass matrix is refreshed at each iterate even when
@@ -458,6 +469,8 @@ subroutine bdf_evaluate_corrector_rhs(this, sys, h, x, y, b, args)
         !! Evaluation point and current iterate.
     real(real64), intent(out) :: b(:)
         !! Negative residual, with one entry per equation.
+    type(ode_callback_error), intent(out) :: err
+        !! Callback status; numerical outputs are undefined on failure.
     class(*), intent(in), optional, target :: args
         !! Optional model arguments.
     integer :: n
@@ -469,13 +482,15 @@ subroutine bdf_evaluate_corrector_rhs(this, sys, h, x, y, b, args)
     else
         call this%initialize_workspace(n)
     end if
-    call sys%compute_rhs(x, y, this%m_bdfRhs, args)
+    call sys%compute_rhs(x, y, this%m_bdfRhs, args = args, err = err)
     call this%log_function_evaluation()
+    if (err%error_flag /= 0) return
     this%m_ydot = this%m_c0 * y + this%m_histTerm
     if (sys%has_sparse_jacobian()) then
         if (sys%has_sparse_mass_matrix()) then
             if (.not.this%m_massComputed .or. sys%get_is_mass_matrix_dependent()) then
-                call sys%compute_sparse_mass_matrix(x, y, this%m_smass, args = args)
+                call sys%compute_sparse_mass_matrix(x, y, this%m_smass, args = args, err = err)
+                if (err%error_flag /= 0) return
                 this%m_massComputed = .true.
             end if
             b = this%m_bdfRhs - matmul(this%m_smass, this%m_ydot)
@@ -485,7 +500,8 @@ subroutine bdf_evaluate_corrector_rhs(this, sys, h, x, y, b, args)
         end if
     else if (sys%has_mass_matrix()) then
         if (.not.this%m_massComputed .or. sys%get_is_mass_matrix_dependent()) then
-            call sys%compute_mass_matrix(x, y, this%m_mass, args)
+            call sys%compute_mass_matrix(x, y, this%m_mass, args = args, err = err)
+            if (err%error_flag /= 0) return
             this%m_massComputed = .true.
         end if
         b = this%m_bdfRhs - matmul(this%m_mass, this%m_ydot)
