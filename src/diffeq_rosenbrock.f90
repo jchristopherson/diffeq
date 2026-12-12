@@ -108,7 +108,7 @@ module diffeq_rosenbrock
 
 contains
 ! ------------------------------------------------------------------------------
-subroutine rbrk_solve(this, sys, x, iv, store_iv, args)
+subroutine rbrk_solve(this, sys, x, iv, store_iv, err, args)
     class(rosenbrock), intent(inout) :: this
         !! The rosenbrock object.
     class(ode_container), intent(inout) :: sys
@@ -128,16 +128,18 @@ subroutine rbrk_solve(this, sys, x, iv, store_iv, args)
     class(*), intent(in), optional, target :: args
         !! An optional argument that can be used to pass information
         !! in and out of the differential equation subroutine.
+    type(ode_callback_error), intent(out), optional :: err
+        !! Callback status; omitted status causes failures to stop execution.
 
     this%m_massComputed = .false.
     this%m_firstStep = .true.
     this%m_rejectStep = .false.
     this%m_hOld = 0.0d0
-    call ssi_ode_solver(this, sys, x, iv, store_iv = store_iv, args = args)
+    call ssi_ode_solver(this, sys, x, iv, store_iv = store_iv, err = err, args = args)
 end subroutine
 
 ! ------------------------------------------------------------------------------
-subroutine rbrk_form_matrix(this, prevs, sys, h, x, y, f, args)
+subroutine rbrk_form_matrix(this, prevs, sys, h, x, y, f, args, err)
     use diffeq_rosenbrock_constants
     !! Constructs the system matrix of the form
     !! \( A = \frac{1}{\gamma h} M - J \), and factors it using pivoted LU,
@@ -158,6 +160,8 @@ subroutine rbrk_form_matrix(this, prevs, sys, h, x, y, f, args)
         !! An N-element array containing the current solution at x.
     real(real64), intent(in), dimension(:) :: f
         !! An N-element array containing the values of the derivatives at x.
+    type(ode_callback_error), intent(out) :: err
+        !! Callback status; numerical outputs are undefined on failure.
     class(*), intent(in), optional :: args
         !! An optional argument that can be used to pass information
         !! in and out of the differential equation subroutine.
@@ -176,16 +180,18 @@ subroutine rbrk_form_matrix(this, prevs, sys, h, x, y, f, args)
     ! Compute the Jacobian matrix - only need to update if the previous step
     ! was successful
     if (prevs) then
-        call sys%compute_jacobian(x, y, this%jac, args = args)
+        call sys%compute_jacobian(x, y, this%jac, args = args, err = err)
         call this%log_jacobian_evaluation()
         call this%log_function_evaluation(sys%get_jacobian_function_evaluations())
+        if (err%error_flag /= 0) return
 
         ! Compute the mass matrix
         if (usemass) then
             if (.not.this%m_massComputed .or. &
                 massDependent) &
             then
-                call sys%compute_mass_matrix(x, y, this%mass, args)
+                call sys%compute_mass_matrix(x, y, this%mass, args = args, err = err)
+                if (err%error_flag /= 0) return
                 this%m_massComputed = .true.
             end if
         end if
@@ -204,7 +210,8 @@ subroutine rbrk_form_matrix(this, prevs, sys, h, x, y, f, args)
             do i = 1, n
                 this%m_state = y
                 this%m_state(i) = this%m_state(i) + fac
-                call sys%compute_mass_matrix(x, this%m_state, this%m_massPerturbed, args)
+                call sys%compute_mass_matrix(x, this%m_state, this%m_massPerturbed, args = args, err = err)
+                if (err%error_flag /= 0) return
                 this%jac(:,i) = this%jac(:,i) - &
                     matmul((this%m_massPerturbed - this%mass) / fac, this%m_derivative)
             end do
@@ -229,10 +236,12 @@ subroutine rbrk_form_matrix(this, prevs, sys, h, x, y, f, args)
 
     ! Compute df/dx
     fac = sys%get_finite_difference_step()
-    call sys%compute_time_derivative(x, y, f, this%dfdx, args)
+    call sys%compute_time_derivative(x, y, f, this%dfdx, args = args, err = err)
     call this%log_function_evaluation()
+    if (err%error_flag /= 0) return
     if (usemass .and. massDependent) then
-        call sys%compute_mass_matrix(x + fac, y, this%m_massPerturbed, args)
+        call sys%compute_mass_matrix(x + fac, y, this%m_massPerturbed, args = args, err = err)
+        if (err%error_flag /= 0) return
         this%dfdx = this%dfdx - &
             matmul((this%m_massPerturbed - this%mass) / fac, this%m_derivative)
     end if
@@ -289,7 +298,7 @@ subroutine rbrk_init_matrices(this, n, usemass)
 end subroutine
 
 ! ------------------------------------------------------------------------------
-subroutine rbrk_attempt_step(this, sys, h, x, y, f, yn, fn, yerr, k, args)
+subroutine rbrk_attempt_step(this, sys, h, x, y, f, yn, fn, yerr, k, args, err)
     use diffeq_rosenbrock_constants
     !! Attempts an integration step for this integrator.
     class(rosenbrock), intent(inout) :: this
@@ -316,6 +325,8 @@ subroutine rbrk_attempt_step(this, sys, h, x, y, f, yn, fn, yerr, k, args)
         !! of the error in each equation.
     real(real64), intent(out), dimension(:,:) :: k
         !! An N-by-NSTAGES matrix containing the derivatives at each stage.
+    type(ode_callback_error), intent(out) :: err
+        !! Callback status; numerical outputs are undefined on failure.
     class(*), intent(in), optional :: args
         !! An optional argument that can be used to pass information
         !! in and out of the differential equation subroutine.
@@ -326,7 +337,9 @@ subroutine rbrk_attempt_step(this, sys, h, x, y, f, yn, fn, yerr, k, args)
     call this%solve_stage(k(:,1))
 
     yn = y + a21 * k(:,1)
-    call sys%compute_rhs(x + c2 * h, yn, fn, args)
+    call sys%compute_rhs(x + c2 * h, yn, fn, err = err, args = args)
+    call this%log_function_evaluation()
+    if (err%error_flag /= 0) return
 
     this%m_rhs = c21 * k(:,1) / h
     if (allocated(this%mass)) this%m_rhs = matmul(this%mass, this%m_rhs)
@@ -334,7 +347,9 @@ subroutine rbrk_attempt_step(this, sys, h, x, y, f, yn, fn, yerr, k, args)
     call this%solve_stage(k(:,2))
 
     yn = y + a31 * k(:,1) + a32 * k(:,2)
-    call sys%compute_rhs(x + c3 * h, yn, fn, args)
+    call sys%compute_rhs(x + c3 * h, yn, fn, err = err, args = args)
+    call this%log_function_evaluation()
+    if (err%error_flag /= 0) return
 
     this%m_rhs = (c31 * k(:,1) + c32 * k(:,2)) / h
     if (allocated(this%mass)) this%m_rhs = matmul(this%mass, this%m_rhs)
@@ -342,7 +357,9 @@ subroutine rbrk_attempt_step(this, sys, h, x, y, f, yn, fn, yerr, k, args)
     call this%solve_stage(k(:,3))
 
     yn = y + a41 * k(:,1) + a42 * k(:,2) + a43 * k(:,3)
-    call sys%compute_rhs(x + c4 * h, yn, fn, args)
+    call sys%compute_rhs(x + c4 * h, yn, fn, err = err, args = args)
+    call this%log_function_evaluation()
+    if (err%error_flag /= 0) return
 
     this%m_rhs = (c41 * k(:,1) + c42 * k(:,2) + c43 * k(:,3)) / h
     if (allocated(this%mass)) this%m_rhs = matmul(this%mass, this%m_rhs)
@@ -350,7 +367,9 @@ subroutine rbrk_attempt_step(this, sys, h, x, y, f, yn, fn, yerr, k, args)
     call this%solve_stage(k(:,4))
 
     yn = y + a51 * k(:,1) + a52 * k(:,2) + a53 * k(:,3) + a54 * k(:,4)
-    call sys%compute_rhs(x + h, yn, fn, args)
+    call sys%compute_rhs(x + h, yn, fn, err = err, args = args)
+    call this%log_function_evaluation()
+    if (err%error_flag /= 0) return
 
     this%m_rhs = (c51 * k(:,1) + c52 * k(:,2) + c53 * k(:,3) + &
         c54 * k(:,4)) / h
@@ -360,9 +379,10 @@ subroutine rbrk_attempt_step(this, sys, h, x, y, f, yn, fn, yerr, k, args)
 
 
     yn = yn + k(:,5)
-    call sys%compute_rhs(x + h, yn, fn, args) ! updated derivative
+    call sys%compute_rhs(x + h, yn, fn, err = err, args = args) ! updated derivative
+    call this%log_function_evaluation()
+    if (err%error_flag /= 0) return
 
-    call this%log_function_evaluation(5)
 
     this%m_rhs = (c61 * k(:,1) + c62 * k(:,2) + c63 * k(:,3) + &
         c64 * k(:,4) + c65 * k(:,5)) / h
@@ -371,8 +391,9 @@ subroutine rbrk_attempt_step(this, sys, h, x, y, f, yn, fn, yerr, k, args)
     call this%solve_stage(yerr)
 
     yn = yn + yerr
-    call sys%compute_rhs(x + h, yn, fn, args)
+    call sys%compute_rhs(x + h, yn, fn, err = err, args = args)
     call this%log_function_evaluation()
+    if (err%error_flag /= 0) return
 end subroutine
 
 ! ------------------------------------------------------------------------------
@@ -418,7 +439,7 @@ subroutine rbrk_init_interp(this, neqn)
 end subroutine
 
 ! ------------------------------------------------------------------------------
-subroutine rbrk_set_up_interp(this, sys, dense, x, xn, y, yn, f, fn, k, args)
+subroutine rbrk_set_up_interp(this, sys, dense, x, xn, y, yn, f, fn, k, args, err)
     use diffeq_rosenbrock_constants
     !! Sets up the interpolation process.
     class(rosenbrock), intent(inout) :: this
@@ -441,6 +462,8 @@ subroutine rbrk_set_up_interp(this, sys, dense, x, xn, y, yn, f, fn, k, args)
         !! An N-element array containing the derivatives at xn.
     real(real64), intent(inout), dimension(:,:) :: k
         !! An N-by-NSTAGES matrix containing the derivatives at each stage.
+    type(ode_callback_error), intent(out) :: err
+        !! Callback status; numerical outputs are undefined on failure.
     class(*), intent(in), optional :: args
         !! An optional argument that can be used to pass information
         !! in and out of the differential equation subroutine.

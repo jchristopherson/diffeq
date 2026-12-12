@@ -62,7 +62,7 @@ module diffeq_rk23
 
 contains
 ! ------------------------------------------------------------------------------
-subroutine rk23_pre_step(this, prevs, sys, h, x, y, f, args)
+subroutine rk23_pre_step(this, prevs, sys, h, x, y, f, args, err)
     !! Placeholder routine for any pre-step actions.
     class(runge_kutta_23), intent(inout) :: this
         !! The runge_kutta_23 object.
@@ -81,6 +81,8 @@ subroutine rk23_pre_step(this, prevs, sys, h, x, y, f, args)
     real(real64), intent(in), dimension(:) :: f
         !! An N-element array containing the values of the derivatives
         !! at x.
+    type(ode_callback_error), intent(out) :: err
+        !! Callback status; numerical outputs are undefined on failure.
     class(*), intent(in), optional :: args
         !! An optional argument that can be used to pass information
         !! in and out of the differential equation subroutine.
@@ -148,7 +150,7 @@ subroutine rk23_init_interp(this, neqn)
 end subroutine
 
 ! ------------------------------------------------------------------------------
-subroutine rk23_attempt_step(this, sys, h, x, y, f, yn, fn, yerr, k, args)
+subroutine rk23_attempt_step(this, sys, h, x, y, f, yn, fn, yerr, k, args, err)
     use diffeq_bsrk32_constants
     !! Attempts an integration step for this integrator.
     class(runge_kutta_23), intent(inout) :: this
@@ -175,6 +177,8 @@ subroutine rk23_attempt_step(this, sys, h, x, y, f, yn, fn, yerr, k, args)
         !! of the error in each equation.
     real(real64), intent(out), dimension(:,:) :: k
         !! An N-by-NSTAGES matrix containing the derivatives at each stage.
+    type(ode_callback_error), intent(out) :: err
+        !! Callback status; numerical outputs are undefined on failure.
     class(*), intent(in), optional :: args
         !! An optional argument that can be used to pass information
         !! in and out of the differential equation subroutine.
@@ -190,22 +194,27 @@ subroutine rk23_attempt_step(this, sys, h, x, y, f, yn, fn, yerr, k, args)
     k(:,1) = f
 
     yn = y + h * a21 * f
-    call sys%compute_rhs(x + h * c2, yn, k(:,2), args)
+    call sys%compute_rhs(x + h * c2, yn, k(:,2), err = err, args = args)
+    call this%log_function_evaluation()
+    if (err%error_flag /= 0) return
 
     yn = y + h * (a31 * f + a32 * k(:,2))
-    call sys%compute_rhs(x + h * c3, yn, k(:,3), args)
+    call sys%compute_rhs(x + h * c3, yn, k(:,3), err = err, args = args)
+    call this%log_function_evaluation()
+    if (err%error_flag /= 0) return
 
     yn = y + h * (a41 * f + a42 * k(:,2) + a43 * k(:,3))
-    call sys%compute_rhs(x + h * c4, yn, fn, args)
+    call sys%compute_rhs(x + h * c4, yn, fn, err = err, args = args)
+    call this%log_function_evaluation()
+    if (err%error_flag /= 0) return
 
-    call this%log_function_evaluation(3)
 
     ! Compute the error estimate
     yerr = h * (e1 * f + e2 * k(:,2) + e3 * k(:,3) + e4 * fn)
 end subroutine
 
 ! ------------------------------------------------------------------------------
-subroutine rk23_set_up_interp(this, sys, dense, x, xn, y, yn, f, fn, k, args)
+subroutine rk23_set_up_interp(this, sys, dense, x, xn, y, yn, f, fn, k, args, err)
     use diffeq_bsrk32_constants
     !! Sets up the interpolation process.
     class(runge_kutta_23), intent(inout) :: this
@@ -228,6 +237,8 @@ subroutine rk23_set_up_interp(this, sys, dense, x, xn, y, yn, f, fn, k, args)
         !! An N-element array containing the derivatives at xn.
     real(real64), intent(inout), dimension(:,:) :: k
         !! An N-by-NSTAGES matrix containing the derivatives at each stage.
+    type(ode_callback_error), intent(out) :: err
+        !! Callback status; numerical outputs are undefined on failure.
     class(*), intent(in), optional :: args
         !! An optional argument that can be used to pass information
         !! in and out of the differential equation subroutine.

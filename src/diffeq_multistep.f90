@@ -264,13 +264,14 @@ module diffeq_multistep
     end type
 
     interface
-        subroutine build_linearized_system(this, sys, h, x, y, A, b, args)
+        subroutine build_linearized_system(this, sys, h, x, y, A, b, args, err)
             !! Builds the linearized system used to compute the solution for the
             !! implicit step via Newton iteration.  This routine forms matrices
             !! \(A\) and \(b\) of the system \(A \delta = b\).
             use iso_fortran_env, only : real64
             import newton_multistep_integrator
             import ode_container
+            import ode_callback_error
             class(newton_multistep_integrator), intent(inout) :: this
                 !! The newton_multistep_integrator object.
             class(ode_container), intent(inout) :: sys
@@ -291,9 +292,11 @@ module diffeq_multistep
             class(*), intent(in), optional, target :: args
                 !! An optional argument that can be used to pass information
                 !! in and out of the differential equation subroutine.
+            type(ode_callback_error), intent(out) :: err
+                !! Callback status.
         end subroutine
 
-        subroutine build_sparse_linearized_system(this, sys, h, x, y, A, b, args)
+        subroutine build_sparse_linearized_system(this, sys, h, x, y, A, b, args, err)
             !! Builds the linearized system used to compute the solution for the
             !! implicit step via Newton iteration.  This routine forms matrices
             !! \(A\) and \(b\) of the system \(A \delta = b\).
@@ -301,6 +304,7 @@ module diffeq_multistep
             use linalg, only : csr_matrix
             import newton_multistep_integrator
             import ode_container
+            import ode_callback_error
             class(newton_multistep_integrator), intent(inout) :: this
                 !! The newton_multistep_integrator object.
             class(ode_container), intent(inout) :: sys
@@ -321,9 +325,11 @@ module diffeq_multistep
             class(*), intent(in), optional, target :: args
                 !! An optional argument that can be used to pass information
                 !! in and out of the differential equation subroutine.
+            type(ode_callback_error), intent(out) :: err
+                !! Callback status.
         end subroutine
 
-        subroutine predictor_step(this, sys, h, x, y, f, yn, fn, args)
+        subroutine predictor_step(this, sys, h, x, y, f, yn, fn, args, err)
             !! Evaluates the predictor.
             !!
             !! Besides supplying the initial estimate for the Newton iteration,
@@ -334,6 +340,7 @@ module diffeq_multistep
             use iso_fortran_env, only : real64
             import multistep_integrator
             import ode_container
+            import ode_callback_error
             class(multistep_integrator), intent(inout) :: this
                 !! The multistep_integrator object.
             class(ode_container), intent(inout) :: sys
@@ -357,14 +364,17 @@ module diffeq_multistep
             class(*), intent(in), optional :: args
                 !! An optional argument that can be used to pass information
                 !! in and out of the differential equation subroutine.
+            type(ode_callback_error), intent(out) :: err
+                !! Callback status.
         end subroutine
 
         subroutine multistep_corrector(this, sys, h, x, ypred, ynew, &
-            converged, args)
+            converged, args, err)
             !! Refines the prediction by applying the implicit formula.
             use iso_fortran_env, only : real64
             import multistep_integrator
             import ode_container
+            import ode_callback_error
             class(multistep_integrator), intent(inout) :: this
                 !! The multistep_integrator object.
             class(ode_container), intent(inout) :: sys
@@ -383,6 +393,8 @@ module diffeq_multistep
             class(*), intent(in), optional, target :: args
                 !! An optional argument that can be used to pass information
                 !! in and out of the differential equation subroutine.
+            type(ode_callback_error), intent(out) :: err
+                !! Callback status.
         end subroutine
 
         pure function multistep_integer_inquiry(this) result(rst)
@@ -562,7 +574,7 @@ subroutine mi_update_jacobian_state(this, h, modified, converged, factored)
 end subroutine
 
 ! ------------------------------------------------------------------------------
-subroutine mi_newton_iteration(this, sys, h, x, ypred, ynew, converged, modified, args)
+subroutine mi_newton_iteration(this, sys, h, x, ypred, ynew, converged, modified, args, err)
     !! Runs dense full or modified Newton from the supplied predictor.
     !! Modified Newton retains the factors until the residual fails to shrink
     !! by the ratio set by `set_newton_refactor_ratio` (default 0.9), then
@@ -585,6 +597,8 @@ subroutine mi_newton_iteration(this, sys, h, x, ypred, ynew, converged, modified
         !! True if the Newton iteration process converged; else, false.
     logical, intent(in) :: modified
         !! True to reuse the iteration matrix while convergence is satisfactory.
+    type(ode_callback_error), intent(out) :: err
+        !! Callback status; numerical outputs are undefined on failure.
     class(*), intent(in), optional, target :: args
         !! An optional argument that can be used to pass information in and
         !! out of the differential equation subroutine.
@@ -626,20 +640,23 @@ subroutine mi_newton_iteration(this, sys, h, x, ypred, ynew, converged, modified
     do i = 1, nmax
         if (rebuild) then
             call this%build_linear_system(sys, h, x + h, ynew, this%m_denseA, &
-                this%m_denseRhs, args = args)
+                this%m_denseRhs, args = args, err = err)
+            if (err%error_flag /= 0) return
             call this%m_denseSolver%factor(this%m_denseA, flag, qr_only = .true.)
             if (flag /= 0) exit
             call this%log_matrix_factorization()
             factored = .true.
         else
-            call this%evaluate_corrector_rhs(sys, h, x + h, ynew, this%m_denseRhs, args)
+            call this%evaluate_corrector_rhs(sys, h, x + h, ynew, this%m_denseRhs, args = args, err = err)
+            if (err%error_flag /= 0) return
         end if
         residual = norm2(this%m_denseRhs)
         if (.not.ieee_is_finite(residual)) exit
         if (modified .and. .not.rebuild .and. &
             residual >= this%m_refactorRatio * previous_residual) then
             call this%build_linear_system(sys, h, x + h, ynew, this%m_denseA, &
-                this%m_denseRhs, args = args)
+                this%m_denseRhs, args = args, err = err)
+            if (err%error_flag /= 0) return
             call this%m_denseSolver%factor(this%m_denseA, flag, qr_only = .true.)
             if (flag /= 0) exit
             call this%log_matrix_factorization()
@@ -665,7 +682,7 @@ subroutine mi_newton_iteration(this, sys, h, x, ypred, ynew, converged, modified
 end subroutine
 
 ! ------------------------------------------------------------------------------
-subroutine mi_sparse_newton_iteration(this, sys, h, x, ypred, ynew, converged, modified, args)
+subroutine mi_sparse_newton_iteration(this, sys, h, x, ypred, ynew, converged, modified, args, err)
     !! Runs sparse full or modified Newton, retaining both the CSR matrix and
     !! its ILUT factors while modified Newton convergence remains satisfactory.
     class(newton_multistep_integrator), intent(inout) :: this
@@ -684,6 +701,8 @@ subroutine mi_sparse_newton_iteration(this, sys, h, x, ypred, ynew, converged, m
         !! True if the Newton iteration process converged; else, false.
     logical, intent(in) :: modified
         !! True to reuse the matrix and factors while the residual decreases.
+    type(ode_callback_error), intent(out) :: err
+        !! Callback status; numerical outputs are undefined on failure.
     class(*), intent(in), optional, target :: args
         !! An optional argument that can be used to pass information in and
         !! out of the differential equation subroutine.
@@ -711,20 +730,23 @@ subroutine mi_sparse_newton_iteration(this, sys, h, x, ypred, ynew, converged, m
     do i = 1, nmax
         if (rebuild) then
             call this%build_sparse_linear_system(sys, h, x + h, ynew, this%m_jac, &
-                this%m_rhs, args = args)
+                this%m_rhs, args = args, err = err)
+            if (err%error_flag /= 0) return
             call this%m_sparseSolver%factor(this%m_jac, flag)
             if (flag /= 0) exit
             call this%log_matrix_factorization()
             factored = .true.
         else
-            call this%evaluate_corrector_rhs(sys, h, x + h, ynew, this%m_rhs, args)
+            call this%evaluate_corrector_rhs(sys, h, x + h, ynew, this%m_rhs, args = args, err = err)
+            if (err%error_flag /= 0) return
         end if
         residual = norm2(this%m_rhs)
         if (.not.ieee_is_finite(residual)) exit
         if (modified .and. .not.rebuild .and. &
             residual >= this%m_refactorRatio * previous_residual) then
             call this%build_sparse_linear_system(sys, h, x + h, ynew, this%m_jac, &
-                this%m_rhs, args = args)
+                this%m_rhs, args = args, err = err)
+            if (err%error_flag /= 0) return
             call this%m_sparseSolver%factor(this%m_jac, flag)
             if (flag /= 0) exit
             call this%log_matrix_factorization()
@@ -748,7 +770,7 @@ subroutine mi_sparse_newton_iteration(this, sys, h, x, ypred, ynew, converged, m
 end subroutine
 
 ! ------------------------------------------------------------------------------
-subroutine mi_quasi_newton_iteration(this, sys, h, x, ypred, ynew, converged, args)
+subroutine mi_quasi_newton_iteration(this, sys, h, x, ypred, ynew, converged, args, err)
     !! Runs dense good-Broyden iteration with rank-one QR updates. The matrix
     !! and its factors persist across corrector calls and are refreshed when
     !! the residual fails to shrink by the refactor ratio. A new integration,
@@ -771,6 +793,8 @@ subroutine mi_quasi_newton_iteration(this, sys, h, x, ypred, ynew, converged, ar
         !! The new estimate of the dependent variables.
     logical, intent(out) :: converged
         !! True if the Newton iteration process converged; else, false.
+    type(ode_callback_error), intent(out) :: err
+        !! Callback status; numerical outputs are undefined on failure.
     class(*), intent(in), optional, target :: args
         !! An optional argument that can be used to pass information in and
         !! out of the differential equation subroutine.
@@ -814,10 +838,12 @@ subroutine mi_quasi_newton_iteration(this, sys, h, x, ypred, ynew, converged, ar
     if (nmax < 1) return
 
     if (this%m_broydenReady) then
-        call this%evaluate_corrector_rhs(sys, h, x + h, ynew, this%m_denseRhs, args)
+        call this%evaluate_corrector_rhs(sys, h, x + h, ynew, this%m_denseRhs, args = args, err = err)
+        if (err%error_flag /= 0) return
         fresh_matrix = .false.
     else
-        call this%build_linear_system(sys, h, x + h, ynew, this%m_denseA, this%m_denseRhs, args)
+        call this%build_linear_system(sys, h, x + h, ynew, this%m_denseA, this%m_denseRhs, args = args, err = err)
+        if (err%error_flag /= 0) return
         if (.not.all(ieee_is_finite(this%m_denseA)) .or. .not.all(ieee_is_finite(this%m_denseRhs))) return
         call qr_factor(this%m_denseA, q = this%m_broydenQ, r = this%m_broydenR)
         call this%log_matrix_factorization()
@@ -827,7 +853,8 @@ subroutine mi_quasi_newton_iteration(this, sys, h, x, ypred, ynew, converged, ar
     refresh = .false.
     do j = 1, nmax
         if (refresh) then
-            call this%build_linear_system(sys, h, x + h, ynew, this%m_denseA, this%m_denseRhs, args)
+            call this%build_linear_system(sys, h, x + h, ynew, this%m_denseA, this%m_denseRhs, args = args, err = err)
+            if (err%error_flag /= 0) return
             if (.not.all(ieee_is_finite(this%m_denseA)) .or. .not.all(ieee_is_finite(this%m_denseRhs))) exit
             call qr_factor(this%m_denseA, q = this%m_broydenQ, r = this%m_broydenR)
             call this%log_matrix_factorization()
@@ -845,7 +872,8 @@ subroutine mi_quasi_newton_iteration(this, sys, h, x, ypred, ynew, converged, ar
         if (.not.all(ieee_is_finite(ynew))) exit
         small_step = norm2(this%m_denseDelta) <= tol * max(1.0d0, norm2(ynew))
         this%m_denseRhsOld = this%m_denseRhs
-        call this%evaluate_corrector_rhs(sys, h, x + h, ynew, this%m_denseRhs, args)
+        call this%evaluate_corrector_rhs(sys, h, x + h, ynew, this%m_denseRhs, args = args, err = err)
+        if (err%error_flag /= 0) return
         if (.not.all(ieee_is_finite(this%m_denseRhs))) exit
         residual = norm2(this%m_denseRhs)
         if (.not.ieee_is_finite(residual)) exit
@@ -870,7 +898,7 @@ subroutine mi_quasi_newton_iteration(this, sys, h, x, ypred, ynew, converged, ar
 end subroutine
 
 ! ------------------------------------------------------------------------------
-subroutine mi_newton_solver(this, sys, h, x, ypred, ynew, converged, args)
+subroutine mi_newton_solver(this, sys, h, x, ypred, ynew, converged, args, err)
     !! Solves the corrector using the configured iteration scheme.
     !! Dense Broyden falls back to modified Newton, then full Newton. Modified
     !! Newton falls back to full Newton. Each attempt starts at the predictor
@@ -890,31 +918,40 @@ subroutine mi_newton_solver(this, sys, h, x, ypred, ynew, converged, args)
         !! The new estimate of the dependent variables.
     logical, intent(out) :: converged
         !! True if the Newton iteration process converged; else, false.
+    type(ode_callback_error), intent(out) :: err
+        !! Callback status; numerical outputs are undefined on failure.
     class(*), intent(in), optional, target :: args
         !! An optional argument that can be used to pass information in and
         !! out of the differential equation subroutine.
 
     if (sys%has_sparse_jacobian()) then
         this%m_broydenReady = .false.
-        call this%sparse_correct(sys, h, x, ypred, ynew, converged, args)
+        call this%sparse_correct(sys, h, x, ypred, ynew, converged, args = args, err = err)
+        if (err%error_flag /= 0) return
         return
     end if
     select case (this%get_linear_solver_scheme())
     case (DIFFEQ_FULL_NEWTON_SOLVE)
-        call mi_newton_iteration(this, sys, h, x, ypred, ynew, converged, .false., args)
+        call mi_newton_iteration(this, sys, h, x, ypred, ynew, converged, .false., args = args, err = err)
+        if (err%error_flag /= 0) return
     case (DIFFEQ_QUASI_NEWTON_SOLVE)
-        call mi_quasi_newton_iteration(this, sys, h, x, ypred, ynew, converged, args)
+        call mi_quasi_newton_iteration(this, sys, h, x, ypred, ynew, converged, args = args, err = err)
+        if (err%error_flag /= 0) return
         if (converged) return
-        call mi_newton_iteration(this, sys, h, x, ypred, ynew, converged, .true., args)
-        if (.not.converged) call mi_newton_iteration(this, sys, h, x, ypred, ynew, converged, .false., args)
+        call mi_newton_iteration(this, sys, h, x, ypred, ynew, converged, .true., args = args, err = err)
+        if (err%error_flag /= 0) return
+        if (.not.converged) call mi_newton_iteration(this, sys, h, x, ypred, ynew, converged, .false., args = args, err = err)
+        if (err%error_flag /= 0) return
     case (DIFFEQ_MODIFIED_NEWTON_SOLVE)
-        call mi_newton_iteration(this, sys, h, x, ypred, ynew, converged, .true., args)
-        if (.not.converged) call mi_newton_iteration(this, sys, h, x, ypred, ynew, converged, .false., args)
+        call mi_newton_iteration(this, sys, h, x, ypred, ynew, converged, .true., args = args, err = err)
+        if (err%error_flag /= 0) return
+        if (.not.converged) call mi_newton_iteration(this, sys, h, x, ypred, ynew, converged, .false., args = args, err = err)
+        if (err%error_flag /= 0) return
     end select
 end subroutine
 
 ! ------------------------------------------------------------------------------
-subroutine mi_sparse_newton_solver(this, sys, h, x, ypred, ynew, converged, args)
+subroutine mi_sparse_newton_solver(this, sys, h, x, ypred, ynew, converged, args, err)
     !! Dispatches sparse modified or full Newton. Broyden is dense-only:
     !! selecting it for a sparse Jacobian starts with modified Newton instead.
     !! A failed modified attempt restarts full Newton at the predictor.
@@ -928,21 +965,26 @@ subroutine mi_sparse_newton_solver(this, sys, h, x, ypred, ynew, converged, args
         !! Corrected solution from the last attempt.
     logical, intent(out) :: converged
         !! True if the selected solver or its fallback converged.
+    type(ode_callback_error), intent(out) :: err
+        !! Callback status; numerical outputs are undefined on failure.
     class(*), intent(in), optional, target :: args
         !! Optional model arguments.
 
     this%m_broydenReady = .false.
     if (this%m_solveType == DIFFEQ_FULL_NEWTON_SOLVE) then
-        call mi_sparse_newton_iteration(this, sys, h, x, ypred, ynew, converged, .false., args)
+        call mi_sparse_newton_iteration(this, sys, h, x, ypred, ynew, converged, .false., args = args, err = err)
+        if (err%error_flag /= 0) return
     else
-        call mi_sparse_newton_iteration(this, sys, h, x, ypred, ynew, converged, .true., args)
+        call mi_sparse_newton_iteration(this, sys, h, x, ypred, ynew, converged, .true., args = args, err = err)
+        if (err%error_flag /= 0) return
         if (.not.converged) &
-            call mi_sparse_newton_iteration(this, sys, h, x, ypred, ynew, converged, .false., args)
+            call mi_sparse_newton_iteration(this, sys, h, x, ypred, ynew, converged, .false., args = args, err = err)
+        if (err%error_flag /= 0) return
     end if
 end subroutine
 
 ! ------------------------------------------------------------------------------
-subroutine mi_evaluate_corrector_rhs(this, sys, h, x, y, b, args)
+subroutine mi_evaluate_corrector_rhs(this, sys, h, x, y, b, args, err)
     !! Evaluates the negative corrector residual. Subclasses should override
     !! this to avoid evaluating a Jacobian when the iteration matrix is reused.
     !! The default uses the existing system builder for compatibility.
@@ -954,16 +996,20 @@ subroutine mi_evaluate_corrector_rhs(this, sys, h, x, y, b, args)
         !! Current step size, evaluation point, and iterate.
     real(real64), intent(out) :: b(:)
         !! Negative residual at the supplied iterate.
+    type(ode_callback_error), intent(out) :: err
+        !! Callback status; numerical outputs are undefined on failure.
     class(*), intent(in), optional, target :: args
         !! Optional model arguments.
     real(real64), allocatable :: a(:,:)
     type(csr_matrix) :: sparse_a
 
     if (sys%has_sparse_jacobian()) then
-        call this%build_sparse_linear_system(sys, h, x, y, sparse_a, b, args)
+        call this%build_sparse_linear_system(sys, h, x, y, sparse_a, b, args = args, err = err)
+        if (err%error_flag /= 0) return
     else
         allocate(a(size(y),size(y)))
-        call this%build_linear_system(sys, h, x, y, a, b, args)
+        call this%build_linear_system(sys, h, x, y, a, b, args = args, err = err)
+        if (err%error_flag /= 0) return
     end if
 end subroutine
 
@@ -1038,7 +1084,7 @@ subroutine mi_alloc_sparse_workspace(this, n)
 end subroutine
 
 ! ------------------------------------------------------------------------------
-subroutine mi_evaluate_derivative(this, sys, x, y, dydx, args)
+subroutine mi_evaluate_derivative(this, sys, x, y, dydx, args, err)
     !! Evaluates the derivative that the solution history stores.
     !!
     !! The default implementation simply evaluates the right-hand side, which
@@ -1055,11 +1101,14 @@ subroutine mi_evaluate_derivative(this, sys, x, y, dydx, args)
         !! An N-element array containing the solution at x.
     real(real64), intent(out), dimension(:) :: dydx
         !! An N-element array where the derivative will be written.
+    type(ode_callback_error), intent(out) :: err
+        !! Callback status; numerical outputs are undefined on failure.
     class(*), intent(in), optional :: args
         !! An optional argument that can be used to pass information in and out
         !! of the differential equation subroutine.
-    call sys%compute_rhs(x, y, dydx, args)
+    call sys%compute_rhs(x, y, dydx, args = args, err = err)
     call this%log_function_evaluation()
+    if (err%error_flag /= 0) return
 end subroutine
 
 ! ------------------------------------------------------------------------------
@@ -1535,7 +1584,7 @@ contains
 end subroutine
 
 ! ------------------------------------------------------------------------------
-subroutine mi_ode_solver(this, sys, x, iv, store_iv, args)
+subroutine mi_ode_solver(this, sys, x, iv, store_iv, err, args)
     !! Solves the supplied system of ODE's.
     !!
     !! The integration is driven by a predictor-corrector cycle.  Each step
@@ -1564,15 +1613,20 @@ subroutine mi_ode_solver(this, sys, x, iv, store_iv, args)
     class(*), intent(in), optional, target :: args
         !! An optional argument that can be used to pass information
         !! in and out of the differential equation subroutine.
+    type(ode_callback_error), intent(out), optional :: err
+        !! Callback status; omitted status causes failures to stop execution.
 
     ! Local Variables
     logical :: dense, need_dense, converged, forward, find_events, &
         event_found
     integer :: i, j, n, neqn, nsteps, k, nfail, nevents
     real(real64) :: h, xo, xn, xmax, e, minstep, xe
+    type(ode_callback_error) :: status
 
     ! Initialization
     n = size(x)
+    status = ode_callback_error()
+    if (present(err)) err = status
     call this%invalidate_dense_output()
     nevents = sys%get_event_equation_count()
     find_events = sys%get_is_ode_event_function_defined() .and. nevents > 0
@@ -1624,10 +1678,12 @@ subroutine mi_ode_solver(this, sys, x, iv, store_iv, args)
     ! Outputs:
     ! - f: Value of the derivatives at xo
     ! - h: Initial step size estimate
-    call this%estimate_inital_step_size(sys, xo, xmax, iv, f, h, args)
+    call this%estimate_inital_step_size(sys, xo, xmax, iv, f, h, args = args, err = status)
+    if (status%error_flag /= 0) goto 900
 
     ! Seed the history
-    call this%evaluate_derivative(sys, xo, y, f, args)
+    call this%evaluate_derivative(sys, xo, y, f, args = args, err = status)
+    if (status%error_flag /= 0) goto 900
     call this%push_history(xo, y, f)
 
     ! Store the initial conditions
@@ -1653,8 +1709,10 @@ subroutine mi_ode_solver(this, sys, x, iv, store_iv, args)
         end if
 
         ! Predict, then correct
-        call this%predictor(sys, h, xo, y, f, ypred, fn, args)
-        call this%correct(sys, h, xo, ypred, yn, converged, args)
+        call this%predictor(sys, h, xo, y, f, ypred, fn, args = args, err = status)
+        if (status%error_flag /= 0) goto 900
+        call this%correct(sys, h, xo, ypred, yn, converged, args = args, err = status)
+        if (status%error_flag /= 0) goto 900
 
         if (.not.converged) then
             ! A failure of the corrector is a statement about the step size
@@ -1696,7 +1754,8 @@ subroutine mi_ode_solver(this, sys, x, iv, store_iv, args)
         ! The step was successful
         nfail = 0
         xn = xo + h
-        call this%evaluate_derivative(sys, xn, yn, fnew, args)
+        call this%evaluate_derivative(sys, xn, yn, fnew, args = args, err = status)
+        if (status%error_flag /= 0) goto 900
         call this%push_history(xn, yn, fnew)
         need_dense = dense .or. this%get_dense_output_enabled() .or. &
             ((xmax - x(1)) * (xn - xmax) > 0.0d0)
@@ -1708,8 +1767,12 @@ subroutine mi_ode_solver(this, sys, x, iv, store_iv, args)
 
         ! Detect events
         if (find_events) then
-            event_found = this%event_solver%find_event(sys%event_function, &
-                this, nevents, xo, y, xn, yn, xe, ye, args = args)
+            event_found = this%event_solver%find_event(sys, &
+                this, nevents, xo, y, xn, yn, xe, ye, args = args, err = status)
+            if (status%error_flag /= 0) then
+                call this%invalidate_dense_output()
+                goto 900
+            end if
             if (event_found) then
                 if (dense) then
                     interp_event : do while (j <= n .and. &
@@ -1767,6 +1830,13 @@ subroutine mi_ode_solver(this, sys, x, iv, store_iv, args)
     ! If we're here, the solver has run out of allowable steps
     error stop DIFFEQ_ITERATION_COUNT_EXCEEDED_ERROR
     end associate
+    return
+900 continue
+    if (present(err)) then
+        err = status
+    else
+        error stop status%error_flag
+    end if
 end subroutine
 
 ! ------------------------------------------------------------------------------
