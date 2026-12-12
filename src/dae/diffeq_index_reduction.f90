@@ -513,12 +513,22 @@ subroutine ggl_physical_mass(this, x, q, mass, args, err)
     err = ode_callback_error()
     if (associated(this%mass_matrix) .or. associated(this%mass_matrix_aware)) then
         call this%ode_container%compute_mass_matrix(x, q, mass, args = args, err = err)
+        if (err%error_flag /= 0) return
+        if (.not.all(ieee_is_finite(mass))) then
+            err = ode_callback_error(DIFFEQ_INVALID_INPUT_ERROR)
+            return
+        end if
     else if (associated(this%sparse_mass_matrix) .or. associated(this%sparse_mass_matrix_aware)) then
         call this%ode_container%compute_sparse_mass_matrix(x, q, sparse, args = args, err = err)
         if (err%error_flag /= 0) return
-        if (size(sparse, 1) /= size(q) .or. size(sparse, 2) /= size(q)) &
-            error stop DIFFEQ_MATRIX_SIZE_ERROR
-        if (validate_csr_storage(sparse) /= 0) error stop DIFFEQ_INVALID_INPUT_ERROR
+        if (size(sparse, 1) /= size(q) .or. size(sparse, 2) /= size(q)) then
+            err = ode_callback_error(DIFFEQ_MATRIX_SIZE_ERROR)
+            return
+        end if
+        if (validate_csr_storage(sparse) /= 0) then
+            err = ode_callback_error(DIFFEQ_INVALID_INPUT_ERROR)
+            return
+        end if
         mass = csr_to_dense(sparse)
     else
         mass = identity(size(q))
@@ -618,7 +628,8 @@ subroutine ggl_rhs(this, x, y, dydx, err, args)
         if (.not.allocated(work%mass)) allocate(work%mass(coordinates,coordinates))
         call this%physical_mass(x, y(1:coordinates), work%mass, args = args, err = err)
         if (err%error_flag /= 0) return
-        call ggl_linear_solve(work%mass, work%acceleration, work%linear)
+        call ggl_linear_solve(work%mass, work%acceleration, work%linear, err)
+        if (err%error_flag /= 0) return
     end if
     call this%eval_curvature(x, y(1:coordinates), work%qdot, &
         y(coordinates+1:physical), work%curvature, err = err, args = args)
@@ -705,6 +716,11 @@ subroutine ggl_sparse_mass(this, x, y, m, args, err)
             call ggl_report_error(status, err)
             return
         end if
+        if (.not.all(ieee_is_finite(dense))) then
+            call ggl_report_error( &
+                ode_callback_error(DIFFEQ_INVALID_INPUT_ERROR), err)
+            return
+        end if
         physical = dense_to_csr(dense)
     else if (associated(this%sparse_mass_matrix) .or. associated(this%sparse_mass_matrix_aware)) then
         call this%ode_container%compute_sparse_mass_matrix(x, y(1:coordinates), physical, args = args, err = status)
@@ -715,9 +731,16 @@ subroutine ggl_sparse_mass(this, x, y, m, args, err)
     else
         physical = dense_to_csr(identity(coordinates))
     end if
-    if (size(physical, 1) /= coordinates .or. size(physical, 2) /= coordinates) &
-        error stop DIFFEQ_MATRIX_SIZE_ERROR
-    if (validate_csr_storage(physical) /= 0) error stop DIFFEQ_INVALID_INPUT_ERROR
+    if (size(physical, 1) /= coordinates .or. &
+        size(physical, 2) /= coordinates) then
+        call ggl_report_error(ode_callback_error(DIFFEQ_MATRIX_SIZE_ERROR), err)
+        return
+    end if
+    if (validate_csr_storage(physical) /= 0) then
+        call ggl_report_error( &
+            ode_callback_error(DIFFEQ_INVALID_INPUT_ERROR), err)
+        return
+    end if
     nnz = size(physical%values)
 
     m = create_empty_csr_matrix(total, total, coordinates + nnz)
@@ -765,8 +788,16 @@ function ggl_validate(this, x, y, tolerance, args, err) result(rst)
         call ggl_report_error(status, err)
         return
     end if
-    if (.not.ieee_is_finite(tolerance)) error stop DIFFEQ_INVALID_INPUT_ERROR
-    if (tolerance < 0.0d0) error stop DIFFEQ_INVALID_INPUT_ERROR
+    if (.not.ieee_is_finite(tolerance)) then
+        call ggl_report_error( &
+            ode_callback_error(DIFFEQ_INVALID_INPUT_ERROR), err)
+        return
+    end if
+    if (tolerance < 0.0d0) then
+        call ggl_report_error( &
+            ode_callback_error(DIFFEQ_INVALID_INPUT_ERROR), err)
+        return
+    end if
     if (.not.(associated(this%constraints) .or. associated(this%constraints_aware)) .or. &
         .not.(associated(this%constraint_jacobian) .or. associated(this%constraint_jacobian_aware))) then
         call ggl_report_error(ode_callback_error(DIFFEQ_NULL_POINTER_ERROR), err)
@@ -795,8 +826,8 @@ subroutine ggl_initialize_multipliers(this, x, y, args, err)
     !! for the supplied q and v. Coordinates and physical velocities are not
     !! projected or changed, even if they violate the original constraints.
     !! Singular GG^T, physical mass, or GM^{-1}G^T causes SINGULAR_MATRIX.
-    !! Callback failure leaves y unchanged and is returned in err, or stops
-    !! execution when err is absent.
+    !! Any reported failure leaves y unchanged and is returned in err, or
+    !! stops execution when err is absent.
     class(ggl_container), intent(inout) :: this
         !! Initialized container with all required callbacks assigned.
     real(real64), intent(in) :: x
@@ -848,7 +879,12 @@ subroutine ggl_initialize_multipliers(this, x, y, args, err)
     end if
     work%multiplier(:,1) = -matmul(work%gradient, y(coordinates+1:physical)) - this%m_alpha * work%position
     work%constraint_matrix = matmul(work%gradient, transpose(work%gradient))
-    call ggl_linear_solve(work%constraint_matrix, work%multiplier, work%constraint_linear)
+    call ggl_linear_solve(work%constraint_matrix, work%multiplier, &
+        work%constraint_linear, status)
+    if (status%error_flag /= 0) then
+        call ggl_report_error(status, err)
+        return
+    end if
     trial(physical+constraints+1:) = work%multiplier(:,1)
     trial(physical+1:physical+constraints) = 0.0d0
     call this%compute_rhs(x, trial, work%rhs, err = status, args = args)
@@ -872,11 +908,21 @@ subroutine ggl_initialize_multipliers(this, x, y, args, err)
             call ggl_report_error(status, err)
             return
         end if
-        call ggl_linear_solve(work%mass, work%inverse_gradient, work%physical_linear)
+        call ggl_linear_solve(work%mass, work%inverse_gradient, &
+            work%physical_linear, status)
+        if (status%error_flag /= 0) then
+            call ggl_report_error(status, err)
+            return
+        end if
     end if
     work%multiplier(:,1) = work%rhs(physical+constraints+1:)
     work%constraint_matrix = matmul(work%gradient, work%inverse_gradient)
-    call ggl_linear_solve(work%constraint_matrix, work%multiplier, work%constraint_linear)
+    call ggl_linear_solve(work%constraint_matrix, work%multiplier, &
+        work%constraint_linear, status)
+    if (status%error_flag /= 0) then
+        call ggl_report_error(status, err)
+        return
+    end if
     trial(physical+1:physical+constraints) = work%multiplier(:,1)
     y = trial
     end associate
@@ -895,17 +941,32 @@ subroutine ggl_sparse_physical_solve(this, x, q, rhs, work, err, args)
     n = size(q)
     call this%ode_container%compute_sparse_mass_matrix(x, q, work%sparse_mass, args = args, err = err)
     if (err%error_flag /= 0) return
-    if (size(work%sparse_mass, 1) /= n .or. size(work%sparse_mass, 2) /= n) &
-        error stop DIFFEQ_MATRIX_SIZE_ERROR
+    if (size(work%sparse_mass, 1) /= n .or. &
+        size(work%sparse_mass, 2) /= n) then
+        err = ode_callback_error(DIFFEQ_MATRIX_SIZE_ERROR)
+        return
+    end if
+    if (validate_csr_storage(work%sparse_mass) /= 0) then
+        err = ode_callback_error(DIFFEQ_INVALID_INPUT_ERROR)
+        return
+    end if
     if (.not.allocated(work%sparse_solution)) allocate(work%sparse_solution(n))
     call work%sparse_solver%factor(work%sparse_mass, flag)
-    if (flag == LA_SINGULAR_MATRIX_ERROR) error stop DIFFEQ_SINGULAR_MATRIX_ERROR
-    if (flag /= 0) error stop flag
+    if (flag == LA_SINGULAR_MATRIX_ERROR) flag = DIFFEQ_SINGULAR_MATRIX_ERROR
+    if (flag == LA_CONVERGENCE_ERROR) flag = DIFFEQ_CONVERGENCE_ERROR
+    if (flag /= 0) then
+        err = ode_callback_error(flag)
+        return
+    end if
     do column = 1, size(rhs, 2)
         call work%sparse_solver%solve(work%sparse_mass, rhs(:,column), work%sparse_solution, flag)
-        if (flag == LA_SINGULAR_MATRIX_ERROR) error stop DIFFEQ_SINGULAR_MATRIX_ERROR
-        if (flag == LA_CONVERGENCE_ERROR) error stop DIFFEQ_CONVERGENCE_ERROR
-        if (flag /= 0) error stop flag
+        if (flag == LA_SINGULAR_MATRIX_ERROR) &
+            flag = DIFFEQ_SINGULAR_MATRIX_ERROR
+        if (flag == LA_CONVERGENCE_ERROR) flag = DIFFEQ_CONVERGENCE_ERROR
+        if (flag /= 0) then
+            err = ode_callback_error(flag)
+            return
+        end if
         rhs(:,column) = work%sparse_solution
     end do
 end subroutine
@@ -922,7 +983,7 @@ subroutine ggl_report_error(status, err)
 end subroutine
 
 ! ------------------------------------------------------------------------------
-subroutine ggl_linear_solve(matrix, rhs, work)
+subroutine ggl_linear_solve(matrix, rhs, work, err)
     !! Resolves a square physical or constraint system by pivoted LU, without
     !! forming an inverse. Nonfinite data/invalid shapes cause INVALID_INPUT;
     !! a vanishing or relatively tiny LU pivot causes SINGULAR_MATRIX.
@@ -931,34 +992,59 @@ subroutine ggl_linear_solve(matrix, rhs, work)
     real(real64), intent(inout), dimension(:,:) :: rhs
         !! Matching-row matrix of one or more RHS columns, replaced by solutions.
     type(ggl_linear_workspace), intent(inout) :: work
+    type(ode_callback_error), intent(out) :: err
+        !! Failure status for the physical or constraint solve.
     integer :: equations, equation, info
     real(real64) :: largest, smallest
 
+    err = ode_callback_error()
     equations = size(matrix,1)
     if (equations < 1 .or. size(matrix,2) /= equations .or. &
-        size(rhs,1) /= equations .or. size(rhs,2) < 1) error stop DIFFEQ_INVALID_INPUT_ERROR
-    if (.not.all(ieee_is_finite(matrix)) .or. .not.all(ieee_is_finite(rhs))) &
-        error stop DIFFEQ_INVALID_INPUT_ERROR
+        size(rhs,1) /= equations .or. size(rhs,2) < 1) then
+        err = ode_callback_error(DIFFEQ_INVALID_INPUT_ERROR)
+        return
+    end if
+    if (.not.all(ieee_is_finite(matrix)) .or. &
+        .not.all(ieee_is_finite(rhs))) then
+        err = ode_callback_error(DIFFEQ_INVALID_INPUT_ERROR)
+        return
+    end if
     if (allocated(work%pivots)) then
         if (size(work%pivots) /= equations) deallocate(work%pivots, work%factors)
     end if
     if (.not.allocated(work%pivots)) allocate(work%pivots(equations), work%factors(equations,equations))
     work%factors = matrix
     call dgetrf(equations, equations, work%factors, equations, work%pivots, info)
-    if (info > 0) error stop DIFFEQ_SINGULAR_MATRIX_ERROR
-    if (info < 0) error stop DIFFEQ_INVALID_INPUT_ERROR
-    if (.not.all(ieee_is_finite(work%factors))) error stop DIFFEQ_SINGULAR_MATRIX_ERROR
+    if (info > 0) then
+        err = ode_callback_error(DIFFEQ_SINGULAR_MATRIX_ERROR)
+        return
+    else if (info < 0) then
+        err = ode_callback_error(DIFFEQ_INVALID_INPUT_ERROR)
+        return
+    end if
+    if (.not.all(ieee_is_finite(work%factors))) then
+        err = ode_callback_error(DIFFEQ_SINGULAR_MATRIX_ERROR)
+        return
+    end if
     largest = 0.0d0
     smallest = huge(1.0d0)
     do equation = 1, equations
         largest = max(largest, abs(work%factors(equation,equation)))
         smallest = min(smallest, abs(work%factors(equation,equation)))
     end do
-    if (smallest <= equations * epsilon(1.0d0) * largest) &
-        error stop DIFFEQ_SINGULAR_MATRIX_ERROR
+    if (smallest <= equations * epsilon(1.0d0) * largest) then
+        err = ode_callback_error(DIFFEQ_SINGULAR_MATRIX_ERROR)
+        return
+    end if
     call dgetrs('N', equations, size(rhs,2), work%factors, equations, work%pivots, rhs, equations, info)
-    if (info /= 0) error stop DIFFEQ_INVALID_INPUT_ERROR
-    if (.not.all(ieee_is_finite(rhs))) error stop DIFFEQ_SINGULAR_MATRIX_ERROR
+    if (info /= 0) then
+        err = ode_callback_error(DIFFEQ_INVALID_INPUT_ERROR)
+        return
+    end if
+    if (.not.all(ieee_is_finite(rhs))) then
+        err = ode_callback_error(DIFFEQ_SINGULAR_MATRIX_ERROR)
+        return
+    end if
 end subroutine
 
 ! ------------------------------------------------------------------------------

@@ -87,7 +87,8 @@ program diffeq_error_tests
     case ("ggl_gains")
         call ggl_mdl%initialize(2, 1, alpha = -1.0d0)
     case ("ggl_state_size", "ggl_rhs_size", "ggl_matrix_size", "ggl_missing_callback", &
-        "ggl_tolerance", "ggl_singular_mass", "ggl_singular_constraints", &
+        "ggl_tolerance", "ggl_singular_mass", "ggl_singular_init", &
+        "ggl_singular_constraints", &
         "ggl_sparse_singular", "ggl_sparse_bad_rhs_size", "ggl_sparse_bad_mass_size")
         call ggl_mdl%initialize(2, 1)
         ggl_mdl%fcn => constant_ode
@@ -110,6 +111,9 @@ program diffeq_error_tests
         case ("ggl_singular_mass")
             ggl_mdl%mass_matrix => singular_mass
             call ggl_mdl%compute_rhs(0.0d0, ggl_state(1:6), ggl_rhs(1:6), err=status)
+        case ("ggl_singular_init")
+            ggl_mdl%mass_matrix => singular_mass
+            call ggl_mdl%initialize_multipliers(0.0d0, ggl_state(1:6))
         case ("ggl_sparse_singular")
             ggl_mdl%sparse_mass_matrix => singular_sparse_mass
             call ggl_mdl%compute_rhs(0.0d0, ggl_state(1:6), ggl_rhs(1:6), err=status)
