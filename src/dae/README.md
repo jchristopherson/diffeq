@@ -66,6 +66,13 @@ initialization leaves the supplied state unchanged. See the
 [status-aware callback documentation](../../README.md#status-aware-callbacks)
 for solver behavior and argument ordering.
 
+GGL also reports singular dense or sparse physical-mass solves, singular
+multiplier initialization systems, invalid physical mass matrices, and
+invalid validation tolerances through the existing status argument. These
+library-detected failures are nonrecoverable; sparse backend failures other
+than singularity or convergence retain their LINALG error code. If an
+optional status is omitted, the operation terminates as before.
+
 Configure the container with `initialize(N, M, alpha, beta)` or the `ggl_container(N, M, alpha, beta)` constructor; `set_stabilization_parameters` changes the gains later. Before solving:
 
 1. `validate_initial_conditions(x, z, tolerance)` checks that $g(q)$ and $Gv$ are within an absolute tolerance. It does not change the state.
