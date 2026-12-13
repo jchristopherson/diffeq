@@ -221,6 +221,14 @@ initialization also use a time seed to obtain partial $\partial f/\partial x$
 in one callback evaluation. The container uses autodiff's reusable workspace
 and `jacobian` routine.
 
+Repeated evaluations at the same numerical inputs must describe the same function regardless of
+derivative seeds. When using multiple threads, the RHS callback (`fcn` or
+`fcn_ad`) must be thread-safe, including any code it calls: avoid
+unsynchronized logging, counters, mutable shared data, or other side effects.
+Do not concurrently use the same container for separate solves or Jacobian
+requests.
+
+### Parallel Jacobian Evaluation
 OpenMP is required by both the CMake and fpm builds. AD and finite-difference
 Jacobians are serial by default. Call `model%set_thread_count(n)` with a
 positive integer to evaluate columns in parallel; `model%get_thread_count()`
@@ -234,34 +242,6 @@ Ordinary RHS and time-derivative evaluations remain serial. An explicit
 Jacobian is unaffected by this setting. Parallelism is usually useful for
 larger, more expensive models; thread overhead can outweigh its benefit for
 small systems.
-
-Optional `args` are `intent(in)` and forwarded unchanged. Repeated evaluations
-at the same numerical inputs must describe the same function regardless of
-derivative seeds. When using multiple threads, the RHS callback (`fcn` or
-`fcn_ad`) must be thread-safe, including any code it calls: avoid
-unsynchronized logging, counters, mutable shared data, or other side effects.
-Do not concurrently use the same container for separate solves or Jacobian
-requests.
-
-For direct Jacobian evaluation, pass `err=status` to `compute_jacobian` to
-receive a failure; omit it to stop on failure. Parallel evaluations report the
-lowest-numbered failing column after the workers finish. Callbacks used in
-parallel must be thread-safe.
-
-`statistics%function_evaluations` counts actual RHS callback invocations,
-including N calls per AD Jacobian, N+1 per finite-difference Jacobian, and one
-per partial time derivative. An explicit Jacobian contributes one
-`jacobian_evaluations` entry and no library-managed RHS calls. Calls made
-internally by user-written Jacobian code are not tracked. These are counts of
-evaluations, not estimates of equal computational cost.
-
-For direct container use, `compute_jacobian` and `compute_rhs` accept real
-inputs for either representation. `get_jacobian_function_evaluations()` reports
-the RHS calls made by the last `compute_jacobian`, initially zero.
-`compute_time_derivative(x, y, f, dfdx, args)` computes partial time dependence;
-for a real callback, supply the already evaluated `f(x,y)` for forward
-differencing. Container extensions overriding Jacobian evaluation should
-override the evaluation-count query when they perform additional RHS work.
 
 ### Status-aware callbacks
 
