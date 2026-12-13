@@ -1,6 +1,6 @@
 # Benchmarks
 
-The optional benchmarks can be built independently of the plotting examples.
+The optional benchmarks can be built independently of the examples.
 For example, from the repository root with a single-configuration CMake
 generator on Windows:
 
