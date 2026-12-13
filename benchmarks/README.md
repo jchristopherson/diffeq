@@ -27,22 +27,48 @@ $env:MKL_NUM_THREADS = "1"
 .\build\benchmarks\sparse_bdf_benchmark.exe 80 100 1.0
 .\build\benchmarks\sparse_bdf_benchmark.exe 80 20 0.3 0
 .\build\benchmarks\sparse_bdf_benchmark.exe 80 20 0.3 262144 0.01 0.0001
+.\build\benchmarks\sparse_bdf_benchmark.exe 80 20 0.3 262144 0.01 0.0001 1 1
 ```
 
 The optional arguments are grid size (4--160), maximum cross-step matrix
 reuses, relative step-size reuse band, ILUT parallel work threshold, ILUT drop
 tolerance, and relative GMRES tolerance. The last five default to the solver
-settings; zero reuses disables cross-step reuse. Compare repeated runs with the
+settings; zero reuses disables cross-step reuse. Two further optional arguments
+enable ILUT reuse after matrix changes and adaptive GMRES, respectively: each
+is `0` (default) or `1`. Compare repeated runs with the
 same optimized build, thread settings, tolerances, and error check. Fewer
 factorizations need not mean a faster solve: an older iteration matrix can
 increase corrector work. The reported factorization count is not a timing
 breakdown; use a profiler to separate ILUT construction from GMRES and other
 solver costs.
 
+### Opt-in implementation measurements
+
+On the 160-by-160 heat problem, a shared release build with GNU Fortran 15.2,
+LINALG 4.0.4, and Intel MKL on an Intel i7-4790K gave these median wall times
+over three runs. OpenMP and MKL each used one thread, with dynamic teams
+disabled. The baseline uses the default ILUT and GMRES tolerances.
+
+| Enabled controls | Median solve time |
+|---|---:|
+| None | 2.972 s |
+| ILUT reuse | 2.369 s |
+| Adaptive GMRES | 1.906 s |
+| Both | 1.197 s |
+
+With both controls enabled, ILUT factorizations fell from 16 to 3; both runs
+had 56 accepted and two rejected steps, with maximum error approximately
+2.104e-6 at the checked output times. With four OpenMP threads and one MKL
+thread, median baseline and combined times were 3.047 s and 1.284 s,
+respectively. These measurements do not guarantee an improvement or the same
+accuracy on another problem.
+
 ### Exploratory sparse performance study
 
 The following experiments used isolated prototypes, not changes to the
-library's defaults. Measurements used a static release build with GNU Fortran
+library's defaults. ILUT reuse and adaptive GMRES are now available as the
+opt-in controls described above; the ILUT selection optimization remains
+experimental. Measurements used a static release build with GNU Fortran
 15.2, LINALG 4.0.4, and Intel MKL on Windows on an Intel i7-4790K (four physical
 cores, eight logical processors). OpenMP used one thread and MKL used one
 thread, with dynamic teams disabled.

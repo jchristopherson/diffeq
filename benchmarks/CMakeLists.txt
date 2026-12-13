@@ -26,6 +26,9 @@ if (BUILD_TESTING)
     add_test(NAME sparse_bdf_benchmark_tuned COMMAND $<TARGET_FILE:sparse_bdf_benchmark>
         20 20 0.3 0 0.01 0.0001)
     set_tests_properties(sparse_bdf_benchmark_tuned PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=1")
+    add_test(NAME sparse_bdf_benchmark_adaptive_reuse COMMAND $<TARGET_FILE:sparse_bdf_benchmark>
+        20 20 0.3 262144 0.01 0.0001 1 1)
+    set_tests_properties(sparse_bdf_benchmark_adaptive_reuse PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=1")
     add_test(NAME parallel_jacobian_benchmark_serial COMMAND $<TARGET_FILE:parallel_jacobian_benchmark> 32 1 1)
     add_test(NAME parallel_jacobian_benchmark_parallel COMMAND $<TARGET_FILE:parallel_jacobian_benchmark> 32 2 1)
     add_test(NAME parallel_jacobian_benchmark_ad_serial COMMAND $<TARGET_FILE:parallel_jacobian_benchmark> 32 1 1 ad)

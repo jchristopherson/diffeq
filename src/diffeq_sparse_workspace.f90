@@ -192,18 +192,28 @@ logical function sparse_same_matrix(a, b) result(matches)
         all(a%column_indices == b%column_indices) .and. all(a%values == b%values)
 end function
 
-subroutine sparse_solve_prepared(this, b, x, flag)
+subroutine sparse_solve_prepared(this, b, x, flag, applications, tolerance)
     class(sparse_solver_workspace), intent(in) :: this
     real(real64), intent(in) :: b(:)
     real(real64), intent(out) :: x(:)
     integer, intent(out) :: flag
+    integer, intent(out), optional :: applications
+    real(real64), intent(in), optional :: tolerance
     integer :: n, ierr
+    real(real64) :: solve_tolerance
     real(real64), allocatable :: solution(:)
     type(iterative_solver_info) :: info
 
     n = size(b)
+    if (present(applications)) applications = 0
     flag = LA_INVALID_INPUT_ERROR
     if (size(x) /= n .or. .not.all(ieee_is_finite(b))) return
+    solve_tolerance = this%gmres_tolerance
+    if (present(tolerance)) then
+        if (.not.ieee_is_finite(tolerance)) return
+        if (tolerance < epsilon(1.0d0) .or. tolerance >= 1.0d0) return
+        solve_tolerance = tolerance
+    end if
     x = 0.0d0
     flag = LA_NO_ERROR
     if (all(b == 0.0d0)) return
@@ -212,7 +222,8 @@ subroutine sparse_solve_prepared(this, b, x, flag)
     flag = LA_MATRIX_DIMENSION_ERROR
     if (this%op%size(1) /= n .or. this%preconditioner%size(1) /= n) return
     call gmres_solve(this%op, b, solution, preconditioner=this%preconditioner, &
-        im=min(n,50), tol=this%gmres_tolerance, maxits=200, flag=ierr, info=info)
+        im=min(n,50), tol=solve_tolerance, maxits=200, flag=ierr, info=info)
+    if (present(applications)) applications = info%preconditioner_applications
     if (ierr == LA_INVALID_OPERATION_ERROR .or. info%backend_status /= 0) ierr = LA_CONVERGENCE_ERROR
     if (ierr == LA_INVALID_INPUT_ERROR) then
         if (.not.ieee_is_finite(norm2(b))) ierr = LA_CONVERGENCE_ERROR

@@ -51,6 +51,27 @@ corresponding `get_` methods return the current settings. Larger values may
 reduce linear-solver work, but can also slow or prevent Newton convergence;
 check accuracy and total solve time on the actual problem.
 
+Two additional sparse controls are disabled by default:
+
+- `set_sparse_preconditioner_reuse(.true.)` permits modified Newton to retain
+  ILUT factors when its iteration matrix is rebuilt. The operator is updated
+  for the new matrix, and the preconditioner stays fixed during each GMRES
+  solve. A GMRES convergence failure with reused factors is retried once with
+  fresh factors; after a successful solve, factors are refreshed if applications
+  exceed `max(12, 2 * reference)`, where `reference` is the first nonzero
+  application count after factorization. Factors are discarded for reuse at
+  the start of an integration, after a failed corrector, when dimensions change,
+  or when ILUT settings change.
+- `set_sparse_adaptive_gmres(.true.)` uses an initial relative GMRES tolerance
+  of 0.01. When the nonlinear residual decreases, it uses
+  `min(0.01, 0.5*(r_current/r_previous)**2)`; otherwise it uses 0.01. The
+  configured GMRES tolerance is a lower bound. A failed adaptive corrector
+  restarts with full Newton and the configured tolerance.
+
+The corresponding `get_` methods return the selected settings. Both controls
+can change convergence work, and adaptive GMRES can change the numerical
+trajectory. Check accuracy and total solve time on the actual problem.
+
 Dense systems can instead select `DIFFEQ_QUASI_NEWTON_SOLVE`, a good-Broyden method that retains the approximate matrix and its QR factors across corrector calls, updates them using residual differences, and rebuilds when the residual fails to decrease by the refactor ratio. A failed Broyden attempt retries with modified Newton, then full Newton. Broyden factors are invalidated for a new integration, dimension or scheme change, sparse solve, or failed attempt. When invoking the corrector directly on a different problem, call `reset_newton_matrix` first.
 
 Dense QR solves, used when LU is rejected, factor the matrix once with DGEQP3 and reuse that factorization for later solves of the same matrix while it is full rank. Rank-deficient matrices call DGELSY on every solve.

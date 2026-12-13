@@ -47,6 +47,7 @@ module diffeq_multistep
     use diffeq_errors
     use linalg, only : csr_matrix, qr_factor, rank1_update, qr_rank1_update, &
         solve_triangular_system
+    use linalg_errors, only : LA_NO_ERROR, LA_CONVERGENCE_ERROR
     use diffeq_dense_workspace, only : dense_solver_workspace
     use diffeq_sparse_workspace, only : sparse_solver_workspace
     implicit none
@@ -190,6 +191,16 @@ module diffeq_multistep
             !! The number of corrector solves that have reused the retained matrix.
         logical, private :: m_jacReady = .false.
             !! True while the retained modified Newton matrix can be reused.
+        logical, private :: m_reuseSparsePreconditioner = .false.
+            !! Whether to reuse ILUT factors after a sparse matrix rebuild.
+        logical, private :: m_adaptiveSparseGmres = .false.
+            !! Whether to adapt the sparse Newton linear solve tolerance.
+        logical, private :: m_sparsePreconditionerReady = .false.
+            !! Whether retained ILUT factors are eligible for reuse.
+        logical, private :: m_sparsePreconditionerStale = .false.
+            !! Whether the operator was rebuilt after the factors were formed.
+        integer, private :: m_sparseReferenceApplications = 0
+            !! First nonzero GMRES application count with the current factors.
         type(csr_matrix), private :: m_jac
             !! The sparse Jacobian matrix workspace.
         type(sparse_solver_workspace), private :: m_sparseSolver
@@ -259,6 +270,14 @@ module diffeq_multistep
             !! Gets the relative GMRES residual tolerance.
         procedure, public :: set_sparse_gmres_tolerance => mi_set_sparse_gmres_tolerance
             !! Sets the relative GMRES residual tolerance.
+        procedure, public :: get_sparse_preconditioner_reuse => mi_get_sparse_preconditioner_reuse
+            !! Gets whether ILUT factors may be reused after a matrix rebuild.
+        procedure, public :: set_sparse_preconditioner_reuse => mi_set_sparse_preconditioner_reuse
+            !! Enables or disables ILUT reuse after a matrix rebuild.
+        procedure, public :: get_sparse_adaptive_gmres => mi_get_sparse_adaptive_gmres
+            !! Gets whether sparse Newton adapts the GMRES tolerance.
+        procedure, public :: set_sparse_adaptive_gmres => mi_set_sparse_adaptive_gmres
+            !! Enables or disables adaptive sparse GMRES tolerances.
         procedure, private :: allocate_sparse_workspace => mi_alloc_sparse_workspace
             !! Allocates workspace for the sparse Newton solution.
         procedure, public :: sparse_correct => mi_sparse_newton_solver
@@ -561,6 +580,7 @@ subroutine mi_set_sparse_parallel_work(this, value)
     if (value == this%m_sparseSolver%get_min_parallel_work()) return
     call this%m_sparseSolver%set_min_parallel_work(value)
     this%m_jacReady = .false.
+    this%m_sparsePreconditionerReady = .false.
 end subroutine
 
 ! ------------------------------------------------------------------------------
@@ -578,6 +598,7 @@ subroutine mi_set_sparse_ilu_drop_tolerance(this, value)
     if (value == this%m_sparseSolver%get_drop_tolerance()) return
     call this%m_sparseSolver%set_drop_tolerance(value)
     this%m_jacReady = .false.
+    this%m_sparsePreconditionerReady = .false.
 end subroutine
 
 pure function mi_get_sparse_gmres_tolerance(this) result(value)
@@ -594,6 +615,37 @@ subroutine mi_set_sparse_gmres_tolerance(this, value)
     call this%m_sparseSolver%set_gmres_tolerance(value)
 end subroutine
 
+pure function mi_get_sparse_preconditioner_reuse(this) result(value)
+    !! Gets whether ILUT factors may be reused after a sparse matrix rebuild.
+    class(newton_multistep_integrator), intent(in) :: this
+    logical :: value
+    value = this%m_reuseSparsePreconditioner
+end function
+
+subroutine mi_set_sparse_preconditioner_reuse(this, value)
+    !! Enables or disables reuse of ILUT factors after sparse matrix rebuilds.
+    class(newton_multistep_integrator), intent(inout) :: this
+    logical, intent(in) :: value
+    if (value .eqv. this%m_reuseSparsePreconditioner) return
+    this%m_reuseSparsePreconditioner = value
+    this%m_jacReady = .false.
+    this%m_sparsePreconditionerReady = .false.
+end subroutine
+
+pure function mi_get_sparse_adaptive_gmres(this) result(value)
+    !! Gets whether sparse Newton uses an adaptive GMRES tolerance.
+    class(newton_multistep_integrator), intent(in) :: this
+    logical :: value
+    value = this%m_adaptiveSparseGmres
+end function
+
+subroutine mi_set_sparse_adaptive_gmres(this, value)
+    !! Enables or disables adaptive GMRES tolerances for sparse Newton.
+    class(newton_multistep_integrator), intent(inout) :: this
+    logical, intent(in) :: value
+    this%m_adaptiveSparseGmres = value
+end subroutine
+
 ! ------------------------------------------------------------------------------
 pure logical function mi_can_reuse_jacobian(this, h) result(rst)
     !! Determines whether the retained modified Newton iteration matrix was
@@ -608,8 +660,8 @@ pure logical function mi_can_reuse_jacobian(this, h) result(rst)
 end function
 
 ! ------------------------------------------------------------------------------
-subroutine mi_update_jacobian_state(this, h, modified, converged, factored)
-    !! Records the step size and order of a newly factored modified Newton
+subroutine mi_update_jacobian_state(this, h, modified, converged, rebuilt)
+    !! Records the step size and order of a newly built modified Newton
     !! matrix. The retained matrix is discarded after a failed attempt or a
     !! full Newton solve, which rebuilds the matrix at every iteration.
     class(newton_multistep_integrator), intent(inout) :: this
@@ -620,10 +672,10 @@ subroutine mi_update_jacobian_state(this, h, modified, converged, factored)
         !! True if the corrector used modified Newton.
     logical, intent(in) :: converged
         !! True if the corrector converged.
-    logical, intent(in) :: factored
-        !! True if the corrector formed and factored a new matrix.
+    logical, intent(in) :: rebuilt
+        !! True if the corrector formed a new matrix.
     if (modified .and. converged) then
-        if (factored) then
+        if (rebuilt) then
             this%m_jacReady = .true.
             this%m_jacStep = h
             this%m_jacOrder = this%m_order
@@ -743,7 +795,35 @@ subroutine mi_newton_iteration(this, sys, h, x, ypred, ynew, converged, modified
 end subroutine
 
 ! ------------------------------------------------------------------------------
-subroutine mi_sparse_newton_iteration(this, sys, h, x, ypred, ynew, converged, modified, args, err)
+subroutine mi_refactor_sparse(this, flag)
+    class(newton_multistep_integrator), intent(inout) :: this
+    integer, intent(out) :: flag
+
+    call this%m_sparseSolver%factor(this%m_jac, flag)
+    this%m_sparsePreconditionerReady = flag == LA_NO_ERROR
+    this%m_sparsePreconditionerStale = .false.
+    this%m_sparseReferenceApplications = 0
+    if (flag == LA_NO_ERROR) call this%log_matrix_factorization()
+end subroutine
+
+subroutine mi_prepare_sparse_operator(this, modified, flag)
+    class(newton_multistep_integrator), intent(inout) :: this
+    logical, intent(in) :: modified
+    integer, intent(out) :: flag
+
+    if (modified .and. this%m_reuseSparsePreconditioner .and. this%m_sparsePreconditionerReady) then
+        call this%m_sparseSolver%prepare_matrix(this%m_jac, flag)
+        if (flag == LA_NO_ERROR) then
+            this%m_sparsePreconditionerStale = .true.
+        else
+            this%m_sparsePreconditionerReady = .false.
+        end if
+    else
+        call mi_refactor_sparse(this, flag)
+    end if
+end subroutine
+
+subroutine mi_sparse_newton_iteration(this, sys, h, x, ypred, ynew, converged, modified, adaptive, args, err)
     !! Runs sparse full or modified Newton, retaining both the CSR matrix and
     !! its ILUT factors while modified Newton convergence remains satisfactory.
     class(newton_multistep_integrator), intent(inout) :: this
@@ -762,6 +842,8 @@ subroutine mi_sparse_newton_iteration(this, sys, h, x, ypred, ynew, converged, m
         !! True if the Newton iteration process converged; else, false.
     logical, intent(in) :: modified
         !! True to reuse the matrix and factors while the residual decreases.
+    logical, intent(in) :: adaptive
+        !! True to use an adaptive linear solve tolerance.
     type(ode_callback_error), intent(out) :: err
         !! Callback status; numerical outputs are undefined on failure.
     class(*), intent(in), optional, target :: args
@@ -769,9 +851,9 @@ subroutine mi_sparse_newton_iteration(this, sys, h, x, ypred, ynew, converged, m
         !! out of the differential equation subroutine.
 
     ! Local Variables
-    integer :: i, n, nmax, flag
-    real(real64) :: tol, residual, previous_residual
-    logical :: rebuild, factored
+    integer :: i, n, nmax, flag, applications
+    real(real64) :: tol, residual, previous_residual, linear_tol
+    logical :: rebuild, rebuilt
 
     ! Initialization
     converged = .false.
@@ -784,7 +866,7 @@ subroutine mi_sparse_newton_iteration(this, sys, h, x, ypred, ynew, converged, m
     rebuild = .true.
     if (modified) rebuild = .not.mi_can_reuse_jacobian(this, h)
     if (modified .and. .not.rebuild) this%m_jacReuses = this%m_jacReuses + 1
-    factored = .false.
+    rebuilt = .false.
     previous_residual = huge(1.0d0)
 
     ! Process
@@ -792,14 +874,21 @@ subroutine mi_sparse_newton_iteration(this, sys, h, x, ypred, ynew, converged, m
         if (rebuild) then
             call this%build_sparse_linear_system(sys, h, x + h, ynew, this%m_jac, &
                 this%m_rhs, args = args, err = err)
-            if (err%error_flag /= 0) return
-            call this%m_sparseSolver%factor(this%m_jac, flag)
+            if (err%error_flag /= 0) then
+                this%m_jacReady = .false.
+                this%m_sparsePreconditionerReady = .false.
+                return
+            end if
+            call mi_prepare_sparse_operator(this, modified, flag)
             if (flag /= 0) exit
-            call this%log_matrix_factorization()
-            factored = .true.
+            rebuilt = .true.
         else
             call this%evaluate_corrector_rhs(sys, h, x + h, ynew, this%m_rhs, args = args, err = err)
-            if (err%error_flag /= 0) return
+            if (err%error_flag /= 0) then
+                this%m_jacReady = .false.
+                this%m_sparsePreconditionerReady = .false.
+                return
+            end if
         end if
         residual = norm2(this%m_rhs)
         if (.not.ieee_is_finite(residual)) exit
@@ -807,15 +896,39 @@ subroutine mi_sparse_newton_iteration(this, sys, h, x, ypred, ynew, converged, m
             residual >= this%m_refactorRatio * previous_residual) then
             call this%build_sparse_linear_system(sys, h, x + h, ynew, this%m_jac, &
                 this%m_rhs, args = args, err = err)
-            if (err%error_flag /= 0) return
-            call this%m_sparseSolver%factor(this%m_jac, flag)
+            if (err%error_flag /= 0) then
+                this%m_jacReady = .false.
+                this%m_sparsePreconditionerReady = .false.
+                return
+            end if
+            call mi_prepare_sparse_operator(this, modified, flag)
             if (flag /= 0) exit
-            call this%log_matrix_factorization()
-            factored = .true.
+            rebuilt = .true.
             residual = norm2(this%m_rhs)
+            if (.not.ieee_is_finite(residual)) exit
         end if
-        call this%m_sparseSolver%solve_prepared(this%m_rhs, this%m_dir, flag)
+        linear_tol = this%m_sparseSolver%get_gmres_tolerance()
+        if (adaptive) then
+            linear_tol = 1.0d-2
+            if (i > 1 .and. residual < previous_residual) &
+                linear_tol = min(linear_tol, 0.5d0 * (residual / previous_residual)**2)
+            linear_tol = max(this%m_sparseSolver%get_gmres_tolerance(), linear_tol)
+        end if
+        call this%m_sparseSolver%solve_prepared(this%m_rhs, this%m_dir, flag, applications, linear_tol)
+        if (flag == LA_CONVERGENCE_ERROR .and. this%m_sparsePreconditionerStale) then
+            call mi_refactor_sparse(this, flag)
+            if (flag /= LA_NO_ERROR) exit
+            call this%m_sparseSolver%solve_prepared(this%m_rhs, this%m_dir, flag, applications, linear_tol)
+        end if
         if (flag /= 0) exit
+        if (.not.this%m_sparsePreconditionerStale .and. this%m_sparseReferenceApplications == 0 .and. &
+            applications > 0) this%m_sparseReferenceApplications = applications
+        ! Refresh only between solves so GMRES sees a fixed preconditioner.
+        if (this%m_sparsePreconditionerStale .and. &
+            applications > max(12, 2*this%m_sparseReferenceApplications)) then
+            call mi_refactor_sparse(this, flag)
+            if (flag /= LA_NO_ERROR) exit
+        end if
 
         ! Update the solution
         ynew = ynew + this%m_dir
@@ -827,7 +940,8 @@ subroutine mi_sparse_newton_iteration(this, sys, h, x, ypred, ynew, converged, m
         previous_residual = residual
         rebuild = .not.modified
     end do
-    call mi_update_jacobian_state(this, h, modified, converged, factored)
+    call mi_update_jacobian_state(this, h, modified, converged, rebuilt)
+    if (.not.converged) this%m_sparsePreconditionerReady = .false.
 end subroutine
 
 ! ------------------------------------------------------------------------------
@@ -1033,13 +1147,21 @@ subroutine mi_sparse_newton_solver(this, sys, h, x, ypred, ynew, converged, args
 
     this%m_broydenReady = .false.
     if (this%m_solveType == DIFFEQ_FULL_NEWTON_SOLVE) then
-        call mi_sparse_newton_iteration(this, sys, h, x, ypred, ynew, converged, .false., args = args, err = err)
+        call mi_sparse_newton_iteration(this, sys, h, x, ypred, ynew, converged, .false., &
+            this%m_adaptiveSparseGmres, args = args, err = err)
         if (err%error_flag /= 0) return
+        if (.not.converged .and. this%m_adaptiveSparseGmres) then
+            call mi_sparse_newton_iteration(this, sys, h, x, ypred, ynew, converged, .false., .false., &
+                args = args, err = err)
+            if (err%error_flag /= 0) return
+        end if
     else
-        call mi_sparse_newton_iteration(this, sys, h, x, ypred, ynew, converged, .true., args = args, err = err)
+        call mi_sparse_newton_iteration(this, sys, h, x, ypred, ynew, converged, .true., &
+            this%m_adaptiveSparseGmres, args = args, err = err)
         if (err%error_flag /= 0) return
         if (.not.converged) &
-            call mi_sparse_newton_iteration(this, sys, h, x, ypred, ynew, converged, .false., args = args, err = err)
+            call mi_sparse_newton_iteration(this, sys, h, x, ypred, ynew, converged, .false., .false., &
+                args = args, err = err)
         if (err%error_flag /= 0) return
     end if
 end subroutine
@@ -1115,6 +1237,7 @@ subroutine mi_reset_newton_matrix(this)
         !! Integrator whose cached approximation is to be discarded.
     this%m_broydenReady = .false.
     this%m_jacReady = .false.
+    this%m_sparsePreconditionerReady = .false.
 end subroutine
 
 ! ------------------------------------------------------------------------------
@@ -1129,6 +1252,8 @@ subroutine mi_alloc_sparse_workspace(this, n)
         if (size(this%m_rhs) /= n) then
             deallocate(this%m_rhs)
             allocate(this%m_rhs(n))
+            this%m_jacReady = .false.
+            this%m_sparsePreconditionerReady = .false.
         end if
     else
         allocate(this%m_rhs(n))

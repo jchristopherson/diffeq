@@ -15,12 +15,12 @@
 
 module diffeq_test_bdf
     use iso_fortran_env
-    use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
+    use, intrinsic :: ieee_arithmetic, only : ieee_is_finite, ieee_value, ieee_quiet_nan
     use diffeq
     use fortran_test_helper
     use diffeq_models
     use linalg, only : csr_matrix, msr_matrix, create_csr_matrix, diag_to_csr, lu_factor, pgmres_solve
-    use linalg_errors, only : LA_NO_ERROR, LA_SINGULAR_MATRIX_ERROR, LA_MATRIX_FORMAT_ERROR, &
+    use linalg_errors, only : LA_NO_ERROR, LA_INVALID_INPUT_ERROR, LA_SINGULAR_MATRIX_ERROR, LA_MATRIX_FORMAT_ERROR, &
         LA_NOT_INITIALIZED_ERROR, LA_CONVERGENCE_ERROR
     use diffeq_sparse_workspace, only : sparse_solver_workspace
     implicit none
@@ -29,8 +29,10 @@ module diffeq_test_bdf
         integer :: builds = 0, starts = 0, residuals = 0
         logical :: nonlinear = .false.
         logical :: first_singular = .false.
+        logical :: spectrum = .false.
         real(real64) :: start = 1.0d0
         real(real64) :: slope = 1.0d0
+        real(real64) :: spectrum_decades = 8.0d0
     contains
         procedure :: build_linear_system => test_build_dense
         procedure :: build_sparse_linear_system => test_build_sparse
@@ -241,6 +243,20 @@ function test_bdf_newton_integrations() result(rst)
             end if
         end do
     end do
+    call integrator%set_sparse_preconditioner_reuse(.true.)
+    call integrator%set_sparse_adaptive_gmres(.true.)
+    call integrator%set_linear_solver_scheme(DIFFEQ_MODIFIED_NEWTON_SOLVE)
+    call integrator%clear_buffer()
+    call integrator%solve(model, [0.0d0, 0.25d0, 0.5d0, 1.0d0], [1.0d0])
+    solution = integrator%get_solution()
+    if (size(solution,1) /= 4 .or. size(solution,2) /= 2) then
+        rst = .false.
+    else if (any(solution(:,2) <= 0.0d0)) then
+        rst = .false.
+    else
+        rst = rst .and. integrator%get_integration_successful()
+        rst = rst .and. maxval(abs(solution(:,2) + log(solution(:,2)) + solution(:,1) - 1.0d0)) < 2.0d-6
+    end if
     if (.not.rst) print *, "TEST FAILED: test_bdf_newton_integrations"
 end function
 
@@ -308,7 +324,15 @@ subroutine test_corrector_rhs(this, sys, h, x, y, b, args, err)
     class(*), intent(in), optional, target :: args
     type(ode_callback_error), intent(out) :: err
     this%residuals = this%residuals + 1
-    if (this%nonlinear) then
+    if (this%spectrum) then
+        block
+            integer :: i
+            do i = 1, size(y)
+                b(i) = 10.0d0**(this%spectrum_decades * real(i-1,real64) / &
+                    real(max(1,size(y)-1),real64)) * (2.0d0-y(i))
+            end do
+        end block
+    else if (this%nonlinear) then
         b = 2.0d0 - y*y
     else
         b = 2.0d0 - this%slope*y
@@ -328,7 +352,9 @@ subroutine test_build_dense(this, sys, h, x, y, A, b, args, err)
     block
         integer :: i
         do i = 1, size(y)
-            if (this%nonlinear) then
+            if (this%spectrum) then
+                A(i,i) = 10.0d0**(this%spectrum_decades * real(i-1,real64) / real(max(1,size(y)-1),real64))
+            else if (this%nonlinear) then
                 A(i,i) = 2.0d0*y(i)
             else
                 A(i,i) = this%slope
@@ -361,7 +387,7 @@ function test_sparse_solver_workspace() result(rst)
     type(msr_matrix) :: factors
     real(real64) :: rhs3(3), x3(3), rhs2(2), x2(2), rhs6(6), x6(6), concurrent_x(3,8)
     real(real64), allocatable :: reference(:)
-    integer :: flag, i, concurrent_flags(8), ju2(2), reference_flag
+    integer :: flag, i, concurrent_flags(8), concurrent_work(8), ju2(2), reference_flag, loose_work, tight_work
 
     rst = .true.
     matrix = create_csr_matrix(3, 3, [1,1,2,2,2,3,3], [1,2,1,2,3,2,3], &
@@ -376,13 +402,30 @@ function test_sparse_solver_workspace() result(rst)
     end do
     !$omp parallel do default(shared) private(i) num_threads(4)
     do i = 1, 8
-        call work%solve_prepared(real(i,real64)*rhs3, concurrent_x(:,i), concurrent_flags(i))
+        call work%solve_prepared(real(i,real64)*rhs3, concurrent_x(:,i), concurrent_flags(i), concurrent_work(i))
     end do
     !$omp end parallel do
     do i = 1, 8
         rst = rst .and. concurrent_flags(i) == LA_NO_ERROR
+        rst = rst .and. concurrent_work(i) > 0
         rst = rst .and. maxval(abs(concurrent_x(:,i) - real(i,real64)*[1.0d0,2.0d0,3.0d0])) < 1.0d-9
     end do
+    matrix = diag_to_csr([1.0d0, 1.0d0, 1.0d0])
+    call work%factor(matrix, flag)
+    rst = rst .and. flag == LA_NO_ERROR
+    matrix = diag_to_csr([1.0d0, 2.0d0, 3.0d0])
+    call work%prepare_matrix(matrix, flag)
+    rst = rst .and. flag == LA_NO_ERROR
+    rhs3 = 1.0d0
+    call work%solve_prepared(rhs3, x3, flag, loose_work, 0.5d0)
+    rst = rst .and. flag == LA_NO_ERROR .and. loose_work > 0
+    rst = rst .and. norm2(rhs3 - [1.0d0, 2.0d0, 3.0d0]*x3) <= 0.5d0*norm2(rhs3)
+    call work%solve_prepared(rhs3, x3, flag, tight_work)
+    rst = rst .and. flag == LA_NO_ERROR .and. tight_work > loose_work
+    call work%solve_prepared(rhs3, x3, flag, loose_work, 0.0d0)
+    rst = rst .and. flag == LA_INVALID_INPUT_ERROR .and. loose_work == 0
+    call work%solve_prepared(rhs3, x3, flag, loose_work, ieee_value(0.0d0, ieee_quiet_nan))
+    rst = rst .and. flag == LA_INVALID_INPUT_ERROR .and. loose_work == 0
     rhs3 = 0.0d0
     call work%solve(matrix, rhs3, x3, flag)
     rst = rst .and. flag == LA_NO_ERROR .and. all(x3 == 0.0d0)
@@ -468,6 +511,102 @@ function test_sparse_solver_workspace() result(rst)
     call work%factor(matrix, flag)
     rst = rst .and. flag == LA_MATRIX_FORMAT_ERROR
     if (.not.rst) print *, "TEST FAILED: test_sparse_solver_workspace"
+end function
+
+function test_sparse_newton_reuse() result(rst)
+    logical :: rst, converged
+    type(newton_test_integrator) :: integrator, adaptive_integrator, health_integrator
+    type(ode_container) :: model
+    type(ode_callback_error) :: status
+    type(ode_results) :: results
+    type(sparse_solver_workspace) :: workspace
+    type(csr_matrix) :: matrix
+    real(real64) :: y(80), y1(1), diagonal(80), direction(80)
+    integer :: i, flag, applications
+
+    rst = .not.integrator%get_sparse_preconditioner_reuse() .and. .not.integrator%get_sparse_adaptive_gmres()
+    model%sparse_jacobian => bdf_stiff_sparse_jacobian
+    diagonal = [(10.0d0**(8.0d0*real(i-1,real64)/79.0d0), i=1,80)]
+    matrix = diag_to_csr(spread(1.0d0, 1, 80))
+    call workspace%factor(matrix, flag)
+    rst = rst .and. flag == LA_NO_ERROR
+    matrix = diag_to_csr(diagonal)
+    call workspace%prepare_matrix(matrix, flag)
+    rst = rst .and. flag == LA_NO_ERROR
+    call workspace%solve_prepared(2.0d0*diagonal, direction, flag)
+    rst = rst .and. flag == LA_CONVERGENCE_ERROR
+    call integrator%set_sparse_preconditioner_reuse(.true.)
+    call integrator%set_jacobian_max_reuse(0)
+    call integrator%correct(model, 1.0d0, 0.0d0, spread(0.0d0, 1, 80), y, converged, err=status)
+    results = integrator%get_ode_results()
+    rst = rst .and. status%error_flag == 0 .and. converged
+    rst = rst .and. maxval(abs(y - 2.0d0)) < 1.0d-8 .and. results%statistics%matrix_factorizations == 1
+
+    call integrator%set_sparse_preconditioner_reuse(.true.)
+    integrator%slope = 2.0d0
+    call integrator%correct(model, 1.0d0, 1.0d0, spread(0.0d0, 1, 80), y, converged, err=status)
+    results = integrator%get_ode_results()
+    rst = rst .and. status%error_flag == 0 .and. converged
+    rst = rst .and. maxval(abs(y - 1.0d0)) < 1.0d-8 .and. results%statistics%matrix_factorizations == 1
+
+    integrator%spectrum = .true.
+    call integrator%correct(model, 1.0d0, 2.0d0, spread(0.0d0, 1, 80), y, converged, err=status)
+    results = integrator%get_ode_results()
+    rst = rst .and. status%error_flag == 0 .and. converged
+    rst = rst .and. maxval(abs(y - 2.0d0)) < 1.0d-7 .and. results%statistics%matrix_factorizations == 2
+
+    integrator%spectrum = .false.
+    integrator%slope = 1.0d0
+    call integrator%correct(model, 1.0d0, 3.0d0, [0.0d0], y1, converged, err=status)
+    results = integrator%get_ode_results()
+    rst = rst .and. status%error_flag == 0 .and. converged
+    rst = rst .and. abs(y1(1) - 2.0d0) < 1.0d-8 .and. results%statistics%matrix_factorizations == 3
+    call integrator%set_sparse_ilu_drop_tolerance(0.01d0)
+    call integrator%correct(model, 1.0d0, 4.0d0, [0.0d0], y1, converged, err=status)
+    results = integrator%get_ode_results()
+    rst = rst .and. status%error_flag == 0 .and. converged
+    rst = rst .and. results%statistics%matrix_factorizations == 4
+    call integrator%reset_newton_matrix()
+    call integrator%correct(model, 1.0d0, 5.0d0, [0.0d0], y1, converged, err=status)
+    results = integrator%get_ode_results()
+    rst = rst .and. status%error_flag == 0 .and. converged
+    rst = rst .and. results%statistics%matrix_factorizations == 5
+    call integrator%set_sparse_preconditioner_reuse(.false.)
+    call integrator%correct(model, 1.0d0, 6.0d0, [0.0d0], y1, converged, err=status)
+    results = integrator%get_ode_results()
+    rst = rst .and. status%error_flag == 0 .and. converged
+    rst = rst .and. results%statistics%matrix_factorizations == 6
+
+    diagonal = [(10.0d0**(3.0d0*real(i-1,real64)/79.0d0), i=1,80)]
+    matrix = diag_to_csr(spread(1.0d0, 1, 80))
+    call workspace%factor(matrix, flag)
+    rst = rst .and. flag == LA_NO_ERROR
+    matrix = diag_to_csr(diagonal)
+    call workspace%prepare_matrix(matrix, flag)
+    rst = rst .and. flag == LA_NO_ERROR
+    call workspace%solve_prepared(2.0d0*diagonal, direction, flag, applications)
+    rst = rst .and. flag == LA_NO_ERROR .and. applications > 12
+    call health_integrator%set_sparse_preconditioner_reuse(.true.)
+    call health_integrator%set_jacobian_max_reuse(0)
+    call health_integrator%correct(model, 1.0d0, 0.0d0, spread(0.0d0, 1, 80), y, converged, err=status)
+    rst = rst .and. status%error_flag == 0 .and. converged
+    health_integrator%spectrum = .true.
+    health_integrator%spectrum_decades = 3.0d0
+    call health_integrator%correct(model, 1.0d0, 1.0d0, spread(0.0d0, 1, 80), y, converged, err=status)
+    results = health_integrator%get_ode_results()
+    rst = rst .and. status%error_flag == 0 .and. converged
+    rst = rst .and. maxval(abs(y - 2.0d0)) < 1.0d-7 .and. results%statistics%matrix_factorizations == 2
+
+    adaptive_integrator%nonlinear = .true.
+    adaptive_integrator%start = 1.0d0
+    call adaptive_integrator%set_sparse_adaptive_gmres(.true.)
+    call adaptive_integrator%set_newton_step_limit(5)
+    call adaptive_integrator%set_newton_tolerance(1.0d-6)
+    call adaptive_integrator%correct(model, 1.0d0, 0.0d0, [1.0d0], y1, converged, err=status)
+    rst = rst .and. adaptive_integrator%get_sparse_adaptive_gmres()
+    rst = rst .and. status%error_flag == 0 .and. converged .and. adaptive_integrator%starts == 2
+    rst = rst .and. abs(y1(1) - sqrt(2.0d0)) < 1.0d-7
+    if (.not.rst) print *, "TEST FAILED: test_sparse_newton_reuse"
 end function
 
 function test_bdf_nonlinear_reaction() result(rst)
