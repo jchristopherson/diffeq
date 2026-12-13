@@ -8,6 +8,7 @@ A modern Fortran library providing an object-oriented approach to solving and ex
 ## Documentation
 - [Fortran API Documentation](https://jchristopherson.github.io/diffeq/).
 - [C API Documentation](https://jchristopherson.github.io/diffeq/c-api/).
+- [Benchmarks](benchmarks/README.md).
 
 ## Capabilities
 | Capability | Summary |
@@ -746,8 +747,9 @@ Here is a list of external code libraries utilized by this library.  The CMake b
 - [autodiff](https://github.com/jchristopherson/autodiff) (dual numbers and parallel Jacobian calculations)
 - OpenMP (Fortran compiler/runtime support, required)
 
-CMake finds installed LINALG and autodiff packages or fetches reference
-versions. An installed autodiff package must be built with
+CMake requires LINALG 4.0.4 or newer and finds installed LINALG and autodiff
+packages or fetches reference versions. The fpm manifest selects LINALG
+v4.0.4. An installed autodiff package must be built with
 `AUTODIFF_ENABLE_OPENMP=ON` to support parallel Jacobians. The fetched version
 has OpenMP enabled. OpenMP is a public link dependency and is discovered by
 the installed DIFFEQ CMake package as well. The fpm manifest declares both

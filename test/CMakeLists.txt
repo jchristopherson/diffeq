@@ -88,7 +88,8 @@ endforeach()
 foreach(error_case missing_ode short_grid step_limit tolerance_size
     small_step_singlestep small_step_rosenbrock small_step_multistep
     small_step_estimate small_step_rosenbrock_estimate
-    bdf_step_exhaustion adams_step_exhaustion
+    bdf_step_exhaustion bdf_negative_parallel_work bdf_negative_ilu_drop bdf_nan_ilu_drop
+    bdf_small_gmres_tol bdf_large_gmres_tol bdf_nan_gmres_tol adams_step_exhaustion
     kc_newton_step_limit kc_newton_tolerance
     ggl_dimensions ggl_gains ggl_state_size ggl_rhs_size ggl_matrix_size
     ggl_missing_callback ggl_tolerance ggl_singular_mass ggl_singular_constraints

@@ -19,8 +19,9 @@ module diffeq_test_bdf
     use diffeq
     use fortran_test_helper
     use diffeq_models
-    use linalg, only : csr_matrix, create_csr_matrix, diag_to_csr
-    use linalg_errors, only : LA_NO_ERROR, LA_SINGULAR_MATRIX_ERROR, LA_MATRIX_FORMAT_ERROR
+    use linalg, only : csr_matrix, msr_matrix, create_csr_matrix, diag_to_csr, lu_factor, pgmres_solve
+    use linalg_errors, only : LA_NO_ERROR, LA_SINGULAR_MATRIX_ERROR, LA_MATRIX_FORMAT_ERROR, &
+        LA_NOT_INITIALIZED_ERROR, LA_CONVERGENCE_ERROR
     use diffeq_sparse_workspace, only : sparse_solver_workspace
     implicit none
 
@@ -88,6 +89,41 @@ function test_multistep_newton_schemes() result(rst)
         rst = rst .and. converged .and. abs(y(1) - sqrt(2.0d0)) < 1.0d-7
         rst = rst .and. integrator%starts == 2
     end do
+
+    model%sparse_jacobian => bdf_stiff_sparse_jacobian
+    integrator%nonlinear = .false.
+    integrator%first_singular = .false.
+    integrator%slope = 1.0d0
+    integrator%builds = 0
+    call integrator%set_linear_solver_scheme(DIFFEQ_MODIFIED_NEWTON_SOLVE)
+    call integrator%reset_newton_matrix()
+    call integrator%set_newton_step_limit(12)
+    call integrator%correct(model, 1.0d0, 0.0d0, [1.0d0], y, converged, err=status)
+    if (status%error_flag /= 0) error stop status%error_flag
+    rst = rst .and. converged .and. integrator%builds == 1
+    call integrator%correct(model, 1.0d0, 1.0d0, [1.0d0], y, converged, err=status)
+    if (status%error_flag /= 0) error stop status%error_flag
+    rst = rst .and. converged .and. integrator%builds == 1
+    call integrator%set_sparse_parallel_work(0)
+    rst = rst .and. integrator%get_sparse_parallel_work() == 0
+    call integrator%correct(model, 1.0d0, 2.0d0, [1.0d0], y, converged, err=status)
+    if (status%error_flag /= 0) error stop status%error_flag
+    rst = rst .and. converged .and. abs(y(1) - 2.0d0) < 1.0d-12 .and. integrator%builds == 2
+    call integrator%set_sparse_parallel_work(0)
+    call integrator%correct(model, 1.0d0, 3.0d0, [1.0d0], y, converged, err=status)
+    if (status%error_flag /= 0) error stop status%error_flag
+    rst = rst .and. converged .and. integrator%builds == 2
+    call integrator%set_sparse_ilu_drop_tolerance(0.01d0)
+    call integrator%set_sparse_gmres_tolerance(1.0d-4)
+    rst = rst .and. integrator%get_sparse_ilu_drop_tolerance() == 0.01d0
+    rst = rst .and. integrator%get_sparse_gmres_tolerance() == 1.0d-4
+    call integrator%correct(model, 1.0d0, 4.0d0, [1.0d0], y, converged, err=status)
+    if (status%error_flag /= 0) error stop status%error_flag
+    rst = rst .and. converged .and. abs(y(1) - 2.0d0) < 1.0d-12 .and. integrator%builds == 3
+    call integrator%set_sparse_gmres_tolerance(1.0d-3)
+    call integrator%correct(model, 1.0d0, 5.0d0, [1.0d0], y, converged, err=status)
+    if (status%error_flag /= 0) error stop status%error_flag
+    rst = rst .and. converged .and. integrator%builds == 3
 
     ! A singular initial QR forces dense Broyden to restart with modified Newton.
     nullify(model%sparse_jacobian)
@@ -163,7 +199,11 @@ function test_bdf_newton_integrations() result(rst)
     call integrator%set_absolute_tolerance(1.0d-9)
     call integrator%set_relative_tolerance(1.0d-9)
     do storage = 1, 2
-        if (storage == 2) model%sparse_jacobian => newton_test_decay_sparse_jacobian
+        if (storage == 2) then
+            model%sparse_jacobian => newton_test_decay_sparse_jacobian
+            call integrator%set_sparse_ilu_drop_tolerance(0.01d0)
+            call integrator%set_sparse_gmres_tolerance(1.0d-4)
+        end if
         do scheme = DIFFEQ_FULL_NEWTON_SOLVE, DIFFEQ_MODIFIED_NEWTON_SOLVE
             call integrator%set_linear_solver_scheme(scheme)
             call integrator%clear_buffer()
@@ -318,8 +358,10 @@ function test_sparse_solver_workspace() result(rst)
     logical :: rst
     type(sparse_solver_workspace) :: work
     type(csr_matrix) :: matrix
-    real(real64) :: rhs3(3), x3(3), rhs2(2), x2(2), rhs6(6), x6(6)
-    integer :: flag, i
+    type(msr_matrix) :: factors
+    real(real64) :: rhs3(3), x3(3), rhs2(2), x2(2), rhs6(6), x6(6), concurrent_x(3,8)
+    real(real64), allocatable :: reference(:)
+    integer :: flag, i, concurrent_flags(8), ju2(2), reference_flag
 
     rst = .true.
     matrix = create_csr_matrix(3, 3, [1,1,2,2,2,3,3], [1,2,1,2,3,2,3], &
@@ -332,6 +374,15 @@ function test_sparse_solver_workspace() result(rst)
         rst = rst .and. flag == LA_NO_ERROR
         rst = rst .and. maxval(abs(x3 - [1.0d0, 2.0d0, 3.0d0])) < 1.0d-10
     end do
+    !$omp parallel do default(shared) private(i) num_threads(4)
+    do i = 1, 8
+        call work%solve_prepared(real(i,real64)*rhs3, concurrent_x(:,i), concurrent_flags(i))
+    end do
+    !$omp end parallel do
+    do i = 1, 8
+        rst = rst .and. concurrent_flags(i) == LA_NO_ERROR
+        rst = rst .and. maxval(abs(concurrent_x(:,i) - real(i,real64)*[1.0d0,2.0d0,3.0d0])) < 1.0d-9
+    end do
     rhs3 = 0.0d0
     call work%solve(matrix, rhs3, x3, flag)
     rst = rst .and. flag == LA_NO_ERROR .and. all(x3 == 0.0d0)
@@ -340,6 +391,49 @@ function test_sparse_solver_workspace() result(rst)
     call work%factor(matrix, flag)
     rst = rst .and. flag == LA_NO_ERROR
     call work%solve(matrix, rhs2, x2, flag)
+    rst = rst .and. flag == LA_NO_ERROR
+    rst = rst .and. maxval(abs(x2 - [2.0d0, 3.0d0])) < 1.0d-10
+    matrix = diag_to_csr([4.0d0, 8.0d0])
+    rhs2 = [8.0d0, 24.0d0]
+    call work%prepare_matrix(matrix, flag)
+    rst = rst .and. flag == LA_NO_ERROR
+    call work%solve_prepared(rhs2, x2, flag)
+    rst = rst .and. flag == LA_NO_ERROR
+    rst = rst .and. maxval(abs(x2 - [2.0d0, 3.0d0])) < 1.0d-10
+    matrix = diag_to_csr([8.0d0, 2.0d0])
+    rhs2 = [16.0d0, 6.0d0]
+    call work%solve(matrix, rhs2, x2, flag)
+    rst = rst .and. flag == LA_NO_ERROR
+    rst = rst .and. maxval(abs(x2 - [2.0d0, 3.0d0])) < 1.0d-10
+    call work%solve(matrix, rhs2, x2, flag)
+    rst = rst .and. flag == LA_NO_ERROR
+    rst = rst .and. maxval(abs(x2 - [2.0d0, 3.0d0])) < 1.0d-10
+    matrix%values = [4.0d0, 2.0d0]
+    rhs2 = [8.0d0, 6.0d0]
+    call work%solve(matrix, rhs2, x2, flag)
+    rst = rst .and. flag == LA_NO_ERROR
+    rst = rst .and. maxval(abs(x2 - [2.0d0, 3.0d0])) < 1.0d-10
+    matrix = create_csr_matrix(2, 2, [1,1,2], [1,2,2], [4.0d0, 1.0d0, 2.0d0])
+    rhs2 = [11.0d0, 6.0d0]
+    call work%solve(matrix, rhs2, x2, flag)
+    rst = rst .and. flag == LA_NO_ERROR
+    rst = rst .and. maxval(abs(x2 - [2.0d0, 3.0d0])) < 1.0d-10
+    matrix%column_indices(1) = 3
+    call work%solve(matrix, rhs2, x2, flag)
+    rst = rst .and. flag == LA_MATRIX_FORMAT_ERROR
+    call work%solve_prepared(rhs2, x2, flag)
+    rst = rst .and. flag == LA_NOT_INITIALIZED_ERROR
+    matrix = diag_to_csr([0.0d0, 2.0d0])
+    call work%prepare_matrix(matrix, flag)
+    rst = rst .and. flag == LA_NO_ERROR
+    rhs2 = [1.0d0, 2.0d0]
+    call work%solve_prepared(rhs2, x2, flag)
+    rst = rst .and. flag == LA_CONVERGENCE_ERROR
+    matrix = diag_to_csr([4.0d0, 2.0d0])
+    call work%prepare_matrix(matrix, flag)
+    rst = rst .and. flag == LA_NO_ERROR
+    rhs2 = [8.0d0, 6.0d0]
+    call work%solve_prepared(rhs2, x2, flag)
     rst = rst .and. flag == LA_NO_ERROR
     rst = rst .and. maxval(abs(x2 - [2.0d0, 3.0d0])) < 1.0d-10
     matrix = create_csr_matrix(6, 6, &
@@ -357,6 +451,18 @@ function test_sparse_solver_workspace() result(rst)
     matrix = diag_to_csr([1.0d0, 0.0d0])
     call work%factor(matrix, flag)
     rst = rst .and. flag == LA_SINGULAR_MATRIX_ERROR
+    call work%solve_prepared(rhs2, x2, flag)
+    rst = rst .and. flag == LA_NOT_INITIALIZED_ERROR
+    matrix = diag_to_csr([1.0d0, 1.0d0])
+    call lu_factor(matrix, factors, ju2, droptol=epsilon(1.0d0), flag=flag)
+    rst = rst .and. flag == LA_NO_ERROR
+    call work%factor(matrix, flag)
+    rst = rst .and. flag == LA_NO_ERROR
+    rhs2 = huge(1.0d0)
+    call pgmres_solve(matrix, factors, ju2, rhs2, reference, im=2, &
+        tol=sqrt(epsilon(1.0d0)), maxits=200, flag=reference_flag)
+    call work%solve_prepared(rhs2, x2, flag)
+    rst = rst .and. flag == reference_flag
     matrix = create_csr_matrix(2, 2, [1,1,2], [1,2,2], [1.0d0, 1.0d0, 1.0d0])
     matrix%column_indices(2) = matrix%column_indices(1)
     call work%factor(matrix, flag)

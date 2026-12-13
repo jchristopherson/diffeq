@@ -36,3 +36,8 @@ message(STATUS "Build DIFFEQ examples: ${BUILD_DIFFEQ_EXAMPLES}")
 if (BUILD_DIFFEQ_EXAMPLES)
     add_subdirectory(examples)
 endif()
+
+option(BUILD_DIFFEQ_BENCHMARKS "Build DIFFEQ benchmarks" OFF)
+if (BUILD_DIFFEQ_BENCHMARKS)
+    add_subdirectory(benchmarks)
+endif()

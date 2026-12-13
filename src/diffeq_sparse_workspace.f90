@@ -1,30 +1,105 @@
 module diffeq_sparse_workspace
     use iso_fortran_env, only : real64
     use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
-    use linalg, only : csr_matrix, msr_matrix, size, lu_factor, pgmres_solve
+    use linalg, only : csr_matrix, msr_matrix, size, lu_factor, &
+        csr_operator, ilu_preconditioner, gmres_solve, iterative_solver_info, &
+        validate_csr_storage, validate_msr_lu, default_triangular_parallel_work
+    use diffeq_errors, only : DIFFEQ_INVALID_INPUT_ERROR
     use linalg_errors, only : LA_NO_ERROR, LA_INVALID_INPUT_ERROR, &
         LA_MATRIX_FORMAT_ERROR, LA_MATRIX_NOT_SQUARE_ERROR, &
-        LA_MATRIX_DIMENSION_ERROR, LA_NOT_INITIALIZED_ERROR, LA_SINGULAR_MATRIX_ERROR
+        LA_MATRIX_DIMENSION_ERROR, LA_NOT_INITIALIZED_ERROR, &
+        LA_INVALID_OPERATION_ERROR, LA_CONVERGENCE_ERROR
     implicit none
     private
     public :: sparse_solver_workspace
 
     type :: sparse_solver_workspace
         private
-        type(msr_matrix) :: ilu
-        integer, allocatable :: ju(:)
+        type(csr_operator), allocatable :: op
+        type(ilu_preconditioner), allocatable :: preconditioner
+        type(csr_matrix), allocatable :: checked_matrix
+            ! Snapshot for detecting changes in the matrix-taking solve interface.
+        integer :: min_parallel_work = default_triangular_parallel_work
+        real(real64) :: drop_tolerance = epsilon(1.0d0)
+        real(real64) :: gmres_tolerance = sqrt(epsilon(1.0d0))
     contains
         procedure :: factor => sparse_factor
         procedure :: solve => sparse_solve
+        procedure :: solve_prepared => sparse_solve_prepared
+            ! Uses the last successfully prepared matrix without comparing it.
+        procedure :: prepare_matrix => sparse_prepare_matrix
+            ! Replaces the operator while retaining the fixed preconditioner.
+        procedure :: get_min_parallel_work => sparse_get_min_parallel_work
+        procedure :: set_min_parallel_work => sparse_set_min_parallel_work
+        procedure :: get_drop_tolerance => sparse_get_drop_tolerance
+        procedure :: set_drop_tolerance => sparse_set_drop_tolerance
+        procedure :: get_gmres_tolerance => sparse_get_gmres_tolerance
+        procedure :: set_gmres_tolerance => sparse_set_gmres_tolerance
     end type
 
 contains
+pure function sparse_get_min_parallel_work(this) result(value)
+    class(sparse_solver_workspace), intent(in) :: this
+    integer :: value
+    value = this%min_parallel_work
+end function
+
+subroutine sparse_set_min_parallel_work(this, value)
+    class(sparse_solver_workspace), intent(inout) :: this
+    integer, intent(in) :: value
+
+    if (value < 0) error stop DIFFEQ_INVALID_INPUT_ERROR
+    if (value == this%min_parallel_work) return
+    this%min_parallel_work = value
+    call sparse_invalidate(this)
+end subroutine
+
+pure function sparse_get_drop_tolerance(this) result(value)
+    class(sparse_solver_workspace), intent(in) :: this
+    real(real64) :: value
+    value = this%drop_tolerance
+end function
+
+subroutine sparse_set_drop_tolerance(this, value)
+    class(sparse_solver_workspace), intent(inout) :: this
+    real(real64), intent(in) :: value
+    if (.not.ieee_is_finite(value)) error stop DIFFEQ_INVALID_INPUT_ERROR
+    if (value < 0.0d0) error stop DIFFEQ_INVALID_INPUT_ERROR
+    if (value == this%drop_tolerance) return
+    this%drop_tolerance = value
+    call sparse_invalidate(this)
+end subroutine
+
+pure function sparse_get_gmres_tolerance(this) result(value)
+    class(sparse_solver_workspace), intent(in) :: this
+    real(real64) :: value
+    value = this%gmres_tolerance
+end function
+
+subroutine sparse_set_gmres_tolerance(this, value)
+    class(sparse_solver_workspace), intent(inout) :: this
+    real(real64), intent(in) :: value
+    if (.not.ieee_is_finite(value)) error stop DIFFEQ_INVALID_INPUT_ERROR
+    if (value < epsilon(1.0d0) .or. value >= 1.0d0) error stop DIFFEQ_INVALID_INPUT_ERROR
+    this%gmres_tolerance = value
+end subroutine
+
+subroutine sparse_invalidate(this)
+    class(sparse_solver_workspace), intent(inout) :: this
+    if (allocated(this%op)) deallocate(this%op)
+    if (allocated(this%preconditioner)) deallocate(this%preconditioner)
+    if (allocated(this%checked_matrix)) deallocate(this%checked_matrix)
+end subroutine
+
 subroutine sparse_factor(this, a, flag)
     class(sparse_solver_workspace), intent(inout) :: this
     type(csr_matrix), intent(in) :: a
     integer, intent(out) :: flag
     integer :: n, ierr, stored
+    integer, allocatable :: ju(:)
+    type(msr_matrix) :: ilu
 
+    call sparse_invalidate(this)
     flag = LA_NOT_INITIALIZED_ERROR
     if (.not.allocated(a%row_indices) .or. .not.allocated(a%column_indices) .or. &
         .not.allocated(a%values)) return
@@ -41,18 +116,35 @@ subroutine sparse_factor(this, a, flag)
     if (any(a%row_indices(2:) < a%row_indices(:n))) return
     if (any(a%column_indices < 1) .or. any(a%column_indices > n)) return
 
-    if (allocated(this%ju)) then
-        if (size(this%ju) /= n) deallocate(this%ju)
-    end if
-    if (.not.allocated(this%ju)) allocate(this%ju(n))
-    call lu_factor(a, this%ilu, this%ju, droptol=epsilon(1.0d0), flag=ierr)
+    allocate(ju(n))
+    call lu_factor(a, ilu, ju, droptol=this%drop_tolerance, flag=ierr)
     if (ierr /= LA_NO_ERROR) then
         flag = ierr
         return
     end if
-    flag = LA_SINGULAR_MATRIX_ERROR
-    if (.not.allocated(this%ilu%values)) return
-    if (.not.all(ieee_is_finite(this%ilu%values))) return
+    flag = validate_msr_lu(ilu, ju)
+    if (flag /= LA_NO_ERROR) return
+    allocate(this%preconditioner, source=ilu_preconditioner(ilu, ju, this%min_parallel_work))
+    call this%prepare_matrix(a, flag)
+    if (flag /= LA_NO_ERROR) deallocate(this%preconditioner)
+end subroutine
+
+subroutine sparse_prepare_matrix(this, a, flag)
+    class(sparse_solver_workspace), intent(inout) :: this
+    type(csr_matrix), intent(in) :: a
+    integer, intent(out) :: flag
+
+    if (allocated(this%op)) deallocate(this%op)
+    if (allocated(this%checked_matrix)) deallocate(this%checked_matrix)
+    flag = LA_NOT_INITIALIZED_ERROR
+    if (.not.allocated(this%preconditioner)) return
+    flag = validate_csr_storage(a)
+    if (flag /= LA_NO_ERROR) return
+    flag = LA_MATRIX_NOT_SQUARE_ERROR
+    if (size(a, 1) /= size(a, 2)) return
+    flag = LA_MATRIX_DIMENSION_ERROR
+    if (size(a, 1) /= this%preconditioner%size(1)) return
+    allocate(this%op, source=csr_operator(a))
     flag = LA_NO_ERROR
 end subroutine
 
@@ -62,9 +154,52 @@ subroutine sparse_solve(this, a, b, x, flag)
     real(real64), intent(in) :: b(:)
     real(real64), intent(out) :: x(:)
     integer, intent(out) :: flag
+    logical :: matches
+
+    flag = LA_INVALID_INPUT_ERROR
+    if (size(x) /= size(b) .or. .not.all(ieee_is_finite(b))) return
+    x = 0.0d0
+    flag = LA_NO_ERROR
+    if (all(b == 0.0d0)) return
+    flag = LA_NOT_INITIALIZED_ERROR
+    if (.not.allocated(this%preconditioner)) return
+    flag = LA_MATRIX_DIMENSION_ERROR
+    if (this%preconditioner%size(1) /= size(b)) return
+
+    matches = .false.
+    if (allocated(this%checked_matrix) .and. allocated(this%op)) then
+        matches = sparse_same_matrix(this%checked_matrix, a)
+    end if
+    if (.not.matches) then
+        call this%prepare_matrix(a, flag)
+        if (flag /= LA_NO_ERROR) return
+        allocate(this%checked_matrix, source=a)
+    end if
+    call this%solve_prepared(b, x, flag)
+end subroutine
+
+logical function sparse_same_matrix(a, b) result(matches)
+    type(csr_matrix), intent(in) :: a, b
+
+    matches = .false.
+    if (.not.allocated(b%row_indices) .or. .not.allocated(b%column_indices) .or. &
+        .not.allocated(b%values)) return
+    if (size(a, 1) /= size(b, 1) .or. size(a, 2) /= size(b, 2)) return
+    if (size(a%row_indices) /= size(b%row_indices)) return
+    if (size(a%column_indices) /= size(b%column_indices)) return
+    if (size(a%values) /= size(b%values)) return
+    matches = all(a%row_indices == b%row_indices) .and. &
+        all(a%column_indices == b%column_indices) .and. all(a%values == b%values)
+end function
+
+subroutine sparse_solve_prepared(this, b, x, flag)
+    class(sparse_solver_workspace), intent(in) :: this
+    real(real64), intent(in) :: b(:)
+    real(real64), intent(out) :: x(:)
+    integer, intent(out) :: flag
     integer :: n, ierr
-    real(real64) :: tol
     real(real64), allocatable :: solution(:)
+    type(iterative_solver_info) :: info
 
     n = size(b)
     flag = LA_INVALID_INPUT_ERROR
@@ -73,12 +208,15 @@ subroutine sparse_solve(this, a, b, x, flag)
     flag = LA_NO_ERROR
     if (all(b == 0.0d0)) return
     flag = LA_NOT_INITIALIZED_ERROR
-    if (.not.allocated(this%ju) .or. .not.allocated(this%ilu%values)) return
+    if (.not.allocated(this%op) .or. .not.allocated(this%preconditioner)) return
     flag = LA_MATRIX_DIMENSION_ERROR
-    if (size(this%ju) /= n .or. this%ilu%m /= n .or. this%ilu%n /= n) return
-    tol = sqrt(epsilon(1.0d0))
-    call pgmres_solve(a, this%ilu, this%ju, b, solution, im=min(n,50), &
-        tol=tol, maxits=200, iout=0, flag=ierr)
+    if (this%op%size(1) /= n .or. this%preconditioner%size(1) /= n) return
+    call gmres_solve(this%op, b, solution, preconditioner=this%preconditioner, &
+        im=min(n,50), tol=this%gmres_tolerance, maxits=200, flag=ierr, info=info)
+    if (ierr == LA_INVALID_OPERATION_ERROR .or. info%backend_status /= 0) ierr = LA_CONVERGENCE_ERROR
+    if (ierr == LA_INVALID_INPUT_ERROR) then
+        if (.not.ieee_is_finite(norm2(b))) ierr = LA_CONVERGENCE_ERROR
+    end if
     flag = ierr
     if (allocated(solution)) x = solution
 end subroutine

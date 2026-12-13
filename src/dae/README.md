@@ -80,7 +80,7 @@ The container always resolves the physical mass internally when it forms the acc
 
 `bdf` selects its sparse Newton iteration when `has_sparse_jacobian()` returns true, either because `sparse_jacobian` or `sparse_jacobian_aware` is assigned or because a derived type overrides the method. The sparse Jacobian must differentiate the complete augmented RHS, not just the applied force; automatic sparse Jacobian construction is not yet available. Extending `ggl_container` and overriding `has_sparse_jacobian` and `compute_sparse_jacobian` gives the Jacobian access to the container's `compute_rhs`, as the sparse example below demonstrates. Overrides must accept the optional `err` argument and propagate any failures from their RHS evaluations.
 
-Factorization and RHS scratch storage are retained inside the container and reused across calls. A container must not be used by concurrent or nested integrations.
+Factorization and RHS scratch storage are retained inside the container and reused across calls. For each sparse physical-mass factorization, the prepared CSR operator and ILUT preconditioner are reused for all right-hand sides; they own copies of the matrix and factors. A container must not be used by concurrent or nested integrations.
 
 ### Examples
 

@@ -247,6 +247,18 @@ module diffeq_multistep
             !! Gets the maximum number of corrector solves that reuse one matrix.
         procedure, public :: set_jacobian_max_reuse => mi_set_jacobian_max_reuse
             !! Sets the maximum number of corrector solves that reuse one matrix.
+        procedure, public :: get_sparse_parallel_work => mi_get_sparse_parallel_work
+            !! Gets the ILUT triangular-level parallel work threshold.
+        procedure, public :: set_sparse_parallel_work => mi_set_sparse_parallel_work
+            !! Sets the ILUT triangular-level parallel work threshold.
+        procedure, public :: get_sparse_ilu_drop_tolerance => mi_get_sparse_ilu_drop_tolerance
+            !! Gets the ILUT drop tolerance.
+        procedure, public :: set_sparse_ilu_drop_tolerance => mi_set_sparse_ilu_drop_tolerance
+            !! Sets the ILUT drop tolerance.
+        procedure, public :: get_sparse_gmres_tolerance => mi_get_sparse_gmres_tolerance
+            !! Gets the relative GMRES residual tolerance.
+        procedure, public :: set_sparse_gmres_tolerance => mi_set_sparse_gmres_tolerance
+            !! Sets the relative GMRES residual tolerance.
         procedure, private :: allocate_sparse_workspace => mi_alloc_sparse_workspace
             !! Allocates workspace for the sparse Newton solution.
         procedure, public :: sparse_correct => mi_sparse_newton_solver
@@ -534,6 +546,55 @@ subroutine mi_set_jacobian_max_reuse(this, x)
 end subroutine
 
 ! ------------------------------------------------------------------------------
+pure function mi_get_sparse_parallel_work(this) result(value)
+    !! Gets the minimum estimated ILUT triangular-level work for parallel execution.
+    class(newton_multistep_integrator), intent(in) :: this
+    integer :: value
+    value = this%m_sparseSolver%get_min_parallel_work()
+end function
+
+subroutine mi_set_sparse_parallel_work(this, value)
+    !! Sets the nonnegative ILUT work threshold and invalidates retained factors.
+    !! Zero removes the work threshold, but not linalg's width and runtime checks.
+    class(newton_multistep_integrator), intent(inout) :: this
+    integer, intent(in) :: value
+    if (value == this%m_sparseSolver%get_min_parallel_work()) return
+    call this%m_sparseSolver%set_min_parallel_work(value)
+    this%m_jacReady = .false.
+end subroutine
+
+! ------------------------------------------------------------------------------
+pure function mi_get_sparse_ilu_drop_tolerance(this) result(value)
+    !! Gets the ILUT drop tolerance.
+    class(newton_multistep_integrator), intent(in) :: this
+    real(real64) :: value
+    value = this%m_sparseSolver%get_drop_tolerance()
+end function
+
+subroutine mi_set_sparse_ilu_drop_tolerance(this, value)
+    !! Sets a finite, nonnegative ILUT drop tolerance and invalidates factors.
+    class(newton_multistep_integrator), intent(inout) :: this
+    real(real64), intent(in) :: value
+    if (value == this%m_sparseSolver%get_drop_tolerance()) return
+    call this%m_sparseSolver%set_drop_tolerance(value)
+    this%m_jacReady = .false.
+end subroutine
+
+pure function mi_get_sparse_gmres_tolerance(this) result(value)
+    !! Gets the RHS-relative true-residual tolerance for sparse GMRES.
+    class(newton_multistep_integrator), intent(in) :: this
+    real(real64) :: value
+    value = this%m_sparseSolver%get_gmres_tolerance()
+end function
+
+subroutine mi_set_sparse_gmres_tolerance(this, value)
+    !! Sets the finite relative GMRES tolerance in [epsilon, 1).
+    class(newton_multistep_integrator), intent(inout) :: this
+    real(real64), intent(in) :: value
+    call this%m_sparseSolver%set_gmres_tolerance(value)
+end subroutine
+
+! ------------------------------------------------------------------------------
 pure logical function mi_can_reuse_jacobian(this, h) result(rst)
     !! Determines whether the retained modified Newton iteration matrix was
     !! formed for a step size and order close enough to the current ones.
@@ -753,7 +814,7 @@ subroutine mi_sparse_newton_iteration(this, sys, h, x, ypred, ynew, converged, m
             factored = .true.
             residual = norm2(this%m_rhs)
         end if
-        call this%m_sparseSolver%solve(this%m_jac, this%m_rhs, this%m_dir, flag)
+        call this%m_sparseSolver%solve_prepared(this%m_rhs, this%m_dir, flag)
         if (flag /= 0) exit
 
         ! Update the solution

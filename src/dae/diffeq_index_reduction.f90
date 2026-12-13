@@ -902,7 +902,7 @@ subroutine ggl_sparse_physical_solve(this, x, q, rhs, work, err, args)
     if (flag == LA_SINGULAR_MATRIX_ERROR) error stop DIFFEQ_SINGULAR_MATRIX_ERROR
     if (flag /= 0) error stop flag
     do column = 1, size(rhs, 2)
-        call work%sparse_solver%solve(work%sparse_mass, rhs(:,column), work%sparse_solution, flag)
+        call work%sparse_solver%solve_prepared(rhs(:,column), work%sparse_solution, flag)
         if (flag == LA_SINGULAR_MATRIX_ERROR) error stop DIFFEQ_SINGULAR_MATRIX_ERROR
         if (flag == LA_CONVERGENCE_ERROR) error stop DIFFEQ_CONVERGENCE_ERROR
         if (flag /= 0) error stop flag

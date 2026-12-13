@@ -62,11 +62,12 @@ else()
     set(BUILD_AUTODIFF FALSE)
 endif()
 
-find_package(linalg 4.0 QUIET)
+find_package(linalg 4.0.4 QUIET)
 if (NOT linalg_FOUND)
     message(STATUS "LINALG could not be found.  A reference version will be employed.")
     FetchContent_Declare(
         linalg
+        GIT_TAG "v4.0.4"
         GIT_REPOSITORY "https://github.com/jchristopherson/linalg"
     )
     FetchContent_MakeAvailable(linalg)
