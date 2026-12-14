@@ -76,6 +76,9 @@ endforeach()
 add_executable(diffeq_event_tests diffeq_event_tests.f90)
 target_link_libraries(diffeq_event_tests diffeq)
 add_test(NAME diffeq_event_tests COMMAND $<TARGET_FILE:diffeq_event_tests>)
+add_executable(diffeq_rosenbrock_sparse_tests diffeq_rosenbrock_sparse_tests.f90)
+target_link_libraries(diffeq_rosenbrock_sparse_tests diffeq)
+add_test(NAME diffeq_rosenbrock_sparse_tests COMMAND $<TARGET_FILE:diffeq_rosenbrock_sparse_tests>)
 foreach(error_case neqn equal_bounds y2_size y_size bracket_size bracket_index
     omitted_direct omitted_single omitted_multi)
     add_test(

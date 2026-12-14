@@ -31,7 +31,67 @@ The Fehlberg RK8(5,3) method. It computes an eighth-order solution together with
 ### Implicit Methods
 
 #### `rosenbrock`
-A fourth-order Rosenbrock method for stiff systems. Rather than solving a nonlinear equation at every stage, it reuses one factored linear system based on the Jacobian $J = \partial f / \partial y$. Without a mass matrix the factored matrix is $A = \frac{1}{\gamma h}I - J$, and a user-supplied mass matrix produces $A = \frac{1}{\gamma h}M - J$. The mass matrix may be constant or state-dependent, in which case it is recomputed as needed. The method can solve index-1 DAEs when the initial conditions satisfy the algebraic constraints. Step sizes are chosen by a Rosenbrock-specific controller rather than the inherited PI controller. The iteration matrix is solved with pivoted LU, with a rank-revealing QR fallback for singular or unreliable systems.
+A fourth-order Rosenbrock method for stiff systems. Rather than solving a nonlinear equation at every stage, it reuses one linear system based on the Jacobian $J = \partial f / \partial y$. Without a mass matrix the system matrix is $A = \frac{1}{\gamma h}I - J$, and a user-supplied mass matrix produces $A = \frac{1}{\gamma h}M - J$. Dense mass matrices may be constant or state-dependent. The method can solve regular index-1 DAEs when the initial conditions satisfy the algebraic constraints. Step sizes are chosen by a Rosenbrock-specific controller rather than the inherited PI controller. Dense matrices use pivoted LU, with a rank-revealing QR fallback.
+
+##### Sparse Rosenbrock systems
+
+Assign `model%sparse_jacobian` (or its status-aware alternative) to select the
+CSR path. Sparse Jacobians must be supplied by the user; AD and finite-difference
+Jacobian construction use the dense path. A mass matrix on the CSR path must
+be supplied through `sparse_mass_matrix` or `sparse_mass_matrix_aware` and
+must be **constant in both time and state**. Set
+`model%set_is_mass_matrix_dependent(.false.)` and ensure the callback actually
+returns a constant matrix; the solver cannot detect time variation. A sparse
+mass without a sparse Jacobian, or a dense-only mass with a sparse Jacobian,
+is rejected. If both mass representations are available, the one matching the
+selected Jacobian representation is used. Sparse singular mass matrices may
+represent regular index-1 DAEs; consistent initial states are required.
+
+The sparse path uses restarted GMRES with ILUT preconditioning by default. It
+has no dense QR fallback: failures are reported through `err`, or stop execution
+if `err` is omitted. As with BDF, `set_sparse_parallel_work`,
+`set_sparse_ilu_drop_tolerance`, and `set_sparse_gmres_tolerance` configure
+ILUT parallel work, dropping, and the relative GMRES residual tolerance.
+The defaults are LINALG's parallel threshold, machine epsilon, and the square
+root of machine epsilon, respectively. GMRES is restarted at `min(N,50)` and
+uses at most 200 iterations. Iterative error can affect Rosenbrock's order and
+integration accuracy; tighten the GMRES tolerance and check convergence on the
+actual problem.
+
+`set_sparse_preconditioner_reuse(.true.)` optionally retains the preconditioner
+when the matrix changes, while updating the operator for every step attempt.
+It is disabled by default. A failed GMRES solve with a reused preconditioner
+is retried with a fresh one; excessive applications trigger a refresh between
+solves. The Jacobian itself is still refreshed after every accepted step.
+Reuse applies to user preconditioners as well as ILUT, and can affect runtime
+and numerical results. Check both accuracy and performance.
+
+For a custom preconditioner, extend the public `sparse_preconditioner` type
+from `diffeq`. Implement `setup(this, a, flag)` to prepare for the CSR matrix
+`a` and return zero on success, the pure `size(this, dim)` binding to report
+both dimensions, and `apply(this, x, y)` to calculate the approximate inverse
+times `x`. The matrix passed to `setup` is valid for that call only. The
+operator must remain a fixed linear map during each GMRES solve; `apply` has
+no status argument. See the diagonal example in
+[diffeq_rosenbrock_sparse_tests.f90](../../test/diffeq_rosenbrock_sparse_tests.f90).
+The preconditioner is borrowed, not copied: declare the actual object with
+`target`, keep it alive until after the solve, and call
+`clear_sparse_preconditioner()` before it leaves scope. Do not share a
+mutable preconditioner between concurrent solves.
+
+```fortran
+type(my_preconditioner), target :: preconditioner
+type(rosenbrock) :: integrator
+model%sparse_jacobian => my_csr_jacobian
+model%sparse_mass_matrix => my_constant_csr_mass  ! optional
+call integrator%set_sparse_preconditioner(preconditioner)
+call integrator%solve(model, times, initial)
+call integrator%clear_sparse_preconditioner()      ! restore ILUT
+```
+
+The matrix-factorization statistic counts ILUT factorizations, not custom
+preconditioner setup calls. This interface is available through the Fortran
+API; the C API does not expose sparse callbacks or custom preconditioners.
 
 #### `kennedy_carpenter_4` and `kennedy_carpenter_5`
 Kennedy--Carpenter ESDIRK methods for stiff systems. `kennedy_carpenter_4` is the ARK4(3)6L[2]SA method, which is fourth order with a third-order embedded estimate. `kennedy_carpenter_5` is the ARK5(4)8L[2]SA method, which is fifth order with a fourth-order embedded estimate. Both share an implementation that solves each stage with a simplified Newton iteration. A supplied mass matrix is incorporated in each stage system as $M - h\gamma J$.

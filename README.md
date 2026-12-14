@@ -134,6 +134,7 @@ integrators:
 | `model%set_thread_count(n)` | Sets the maximum OpenMP thread count for AD or finite-difference Jacobian calculations (default 1). The RHS callback must be thread-safe when using multiple threads. |
 | `model%jacobian` | Supplies $J = \partial f / \partial y$. Takes precedence over AD and finite differences; otherwise the selected RHS callback determines the differentiation method. |
 | `model%mass_matrix` | Supplies $M(x,y)$ for a system written as $M y' = f(x,y)$. It is supported by the Rosenbrock, Kennedy-Carpenter, BDF, and Adams solvers. Only Adams requires $M$ to be nonsingular. |
+| `model%sparse_jacobian` / `model%sparse_mass_matrix` | Supply CSR matrices to BDF or Rosenbrock. Rosenbrock requires its sparse mass matrix to be constant in time and state. See [sparse Rosenbrock systems](src/singlestep/README.md#sparse-rosenbrock-systems). |
 | `model%event_function` / `model%event_function_aware` | Supplies one or more event values; DIFFEQ locates zero crossings and stops the solve at a detected event. Set the number of event values with `model%set_event_equation_count(count)`. |
 | `integrator%solve(model, x, y0, store_iv, err, args)` | Integrates from `x(1)` to `x(size(x))` using initial state `y0`. The optional `store_iv` defaults to true; set it to false when restarting at an event already present in the result buffer. `err` and `args` are optional; pass them by keyword. |
 | `integrator%get_solution()` | Returns an $N \times (n+1)$ array with the independent variable in column 1 and state values in columns 2 through $n+1$. |

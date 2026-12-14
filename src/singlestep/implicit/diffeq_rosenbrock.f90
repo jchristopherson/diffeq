@@ -27,9 +27,12 @@ module diffeq_rosenbrock
     use diffeq_errors
     use linalg
     use diffeq_dense_workspace, only : dense_solver_workspace
+    use diffeq_sparse_workspace, only : sparse_solver_workspace, sparse_preconditioner
+    use linalg_errors, only : LA_NO_ERROR, LA_CONVERGENCE_ERROR
     implicit none
     private 
     public :: rosenbrock
+    public :: sparse_preconditioner
 
     type, extends(single_step_integrator) :: rosenbrock
         !! A fourth-order Rosenbrock integrator for stiff systems.
@@ -50,14 +53,22 @@ module diffeq_rosenbrock
         !! A mass matrix may be constant or state-dependent; state-dependent
         !! matrices are recomputed as needed.  Step sizes are selected by the
         !! Rosenbrock-specific controller rather than the inherited PI
-        !! controller. The iteration matrix is solved with pivoted LU and a
-        !! rank-revealing QR fallback for singular or unreliable LU systems.
+        !! controller. Dense iteration matrices use pivoted LU with a
+        !! rank-revealing QR fallback. A supplied sparse Jacobian selects CSR
+        !! GMRES with ILUT by default; a sparse mass matrix must be constant
+        !! in both x and y. Sparse systems have no rank-revealing fallback.
         real(real64), private, allocatable, dimension(:,:) :: jac
             ! The Jacobian matrix.
         real(real64), private, allocatable, dimension(:,:) :: mass
             ! The mass matrix.
-        type(dense_solver_workspace), private :: m_linear, m_massLinear
+        type(dense_solver_workspace), private, allocatable :: m_linear, m_massLinear
             !! Independent workspaces for the stage and mass-derivative systems.
+        type(sparse_solver_workspace), private :: m_sparseLinear
+        type(csr_matrix), private :: m_sparseJac, m_sparseMass, m_sparseA
+        logical, private :: m_sparse = .false., m_sparseMassEnabled = .false.
+        logical, private :: m_sparsePreconditionerReady = .false., m_sparsePreconditionerStale = .false.
+        logical, private :: m_reuseSparsePreconditioner = .false., m_customPreconditioner = .false.
+        integer, private :: m_sparseReferenceApplications = 0
         logical, private :: m_massComputed = .false.
             ! True if the mass matrix has been computed; else, false.
         real(real64), private, allocatable, dimension(:) :: dfdx
@@ -87,6 +98,26 @@ module diffeq_rosenbrock
         procedure, private :: initialize_interp => rbrk_init_interp
             !! Initializes private storage for the interpolation process.
         procedure, private :: solve_stage => rbrk_solve_stage
+        procedure, public :: get_sparse_parallel_work => rbrk_get_sparse_parallel_work
+            !! Gets the ILUT triangular-solve parallel work threshold.
+        procedure, public :: set_sparse_parallel_work => rbrk_set_sparse_parallel_work
+            !! Sets the nonnegative ILUT triangular-solve parallel work threshold.
+        procedure, public :: get_sparse_ilu_drop_tolerance => rbrk_get_sparse_ilu_drop_tolerance
+            !! Gets the ILUT drop tolerance.
+        procedure, public :: set_sparse_ilu_drop_tolerance => rbrk_set_sparse_ilu_drop_tolerance
+            !! Sets the finite, nonnegative ILUT drop tolerance.
+        procedure, public :: get_sparse_gmres_tolerance => rbrk_get_sparse_gmres_tolerance
+            !! Gets the GMRES relative residual tolerance.
+        procedure, public :: set_sparse_gmres_tolerance => rbrk_set_sparse_gmres_tolerance
+            !! Sets the GMRES relative residual tolerance, in [epsilon, 1).
+        procedure, public :: get_sparse_preconditioner_reuse => rbrk_get_sparse_preconditioner_reuse
+            !! Gets whether preconditioners can be reused across matrix changes.
+        procedure, public :: set_sparse_preconditioner_reuse => rbrk_set_sparse_preconditioner_reuse
+            !! Enables or disables reuse across matrix changes; disabled by default.
+        procedure, public :: set_sparse_preconditioner => rbrk_set_sparse_preconditioner
+            !! Borrows a user-owned sparse preconditioner instead of ILUT.
+        procedure, public :: clear_sparse_preconditioner => rbrk_clear_sparse_preconditioner
+            !! Restores ILUT and releases the borrowed preconditioner.
         procedure, public :: pre_step_action => rbrk_form_matrix
             !! Constructs the system matrix.
         procedure, public :: attempt_step => rbrk_attempt_step
@@ -136,15 +167,17 @@ subroutine rbrk_solve(this, sys, x, iv, store_iv, err, args)
     this%m_firstStep = .true.
     this%m_rejectStep = .false.
     this%m_hOld = 0.0d0
+    this%m_sparsePreconditionerReady = .false.
+    this%m_sparsePreconditionerStale = .false.
+    this%m_sparseReferenceApplications = 0
     call ssi_ode_solver(this, sys, x, iv, store_iv = store_iv, err = err, args = args)
 end subroutine
 
 ! ------------------------------------------------------------------------------
 subroutine rbrk_form_matrix(this, prevs, sys, h, x, y, f, args, err)
     use diffeq_rosenbrock_constants
-    !! Constructs the system matrix of the form
-    !! \( A = \frac{1}{\gamma h} M - J \), and factors it using pivoted LU,
-    !! with a rank-revealing QR fallback.
+    !! Constructs \( A = \frac{1}{\gamma h} M - J \) and prepares the
+    !! selected dense or sparse stage solver.
     class(rosenbrock), intent(inout) :: this
         !! The rosenbrock object.
     logical, intent(in) :: prevs
@@ -169,25 +202,59 @@ subroutine rbrk_form_matrix(this, prevs, sys, h, x, y, f, args, err)
 
     ! Local Variables
     integer :: i, n, flag
-    logical :: usemass, massDependent
+    logical :: usemass, massDependent, sparse, sparseMass
     real(real64) :: fac
     
     ! Initialization
     n = size(y)
+    err = ode_callback_error()
+    sparse = sys%has_sparse_jacobian()
+    sparseMass = sys%has_sparse_mass_matrix()
     usemass = sys%has_mass_matrix()
     massDependent = sys%get_is_mass_matrix_dependent()
-    call this%initialize_matrices(n, usemass)
+    if ((sparse .and. sparseMass .and. massDependent) .or. &
+        (sparse .and. usemass .and. .not.sparseMass) .or. &
+        (.not.sparse .and. sparseMass .and. .not.usemass)) then
+        err = ode_callback_error(DIFFEQ_INVALID_OPERATION_ERROR, .false.)
+        return
+    end if
+    sparseMass = sparse .and. sparseMass
+    if (sparse) usemass = .false.
+    call this%initialize_matrices(n, usemass, sparse)
+    this%m_sparseMassEnabled = sparseMass
 
     ! Compute the Jacobian matrix - only need to update if the previous step
     ! was successful
     if (prevs) then
-        call sys%compute_jacobian(x, y, this%jac, args = args, err = err)
+        if (sparse) then
+            call sys%compute_sparse_jacobian(x, y, this%m_sparseJac, args = args, err = err)
+        else
+            call sys%compute_jacobian(x, y, this%jac, args = args, err = err)
+            call this%log_function_evaluation(sys%get_jacobian_function_evaluations())
+        end if
         call this%log_jacobian_evaluation()
-        call this%log_function_evaluation(sys%get_jacobian_function_evaluations())
         if (err%error_flag /= 0) return
+        if (sparse) then
+            flag = rbrk_validate_sparse_matrix(this%m_sparseJac, n)
+            if (flag /= 0) then
+                err = ode_callback_error(flag, .false.)
+                return
+            end if
+        end if
 
         ! Compute the mass matrix
-        if (usemass) then
+        if (sparseMass) then
+            if (.not.this%m_massComputed) then
+                call sys%compute_sparse_mass_matrix(x, y, this%m_sparseMass, args = args, err = err)
+                if (err%error_flag /= 0) return
+                flag = rbrk_validate_sparse_matrix(this%m_sparseMass, n)
+                if (flag /= 0) then
+                    err = ode_callback_error(flag, .false.)
+                    return
+                end if
+                this%m_massComputed = .true.
+            end if
+        else if (usemass) then
             if (.not.this%m_massComputed .or. &
                 massDependent) &
             then
@@ -221,7 +288,13 @@ subroutine rbrk_form_matrix(this, prevs, sys, h, x, y, f, args, err)
 
     ! Form the system matrix, and then factor it accordingly
     fac = 1.0d0 / (gam * h)
-    if (usemass) then
+    if (sparse) then
+        if (sparseMass) then
+            this%m_sparseA = fac * this%m_sparseMass - this%m_sparseJac
+        else
+            this%m_sparseA = diag_to_csr([(fac, i = 1, n)]) - this%m_sparseJac
+        end if
+    else if (usemass) then
         this%a = fac * this%mass - this%jac
     else
         this%a = -this%jac
@@ -231,9 +304,23 @@ subroutine rbrk_form_matrix(this, prevs, sys, h, x, y, f, args, err)
     end if
 
     ! Factor the equations
-    call this%m_linear%factor(this%a, flag)
-    if (flag /= 0) error stop DIFFEQ_INVALID_OPERATION_ERROR
-    call this%log_matrix_factorization()
+    if (sparse) then
+        if (this%m_reuseSparsePreconditioner .and. this%m_sparsePreconditionerReady) then
+            call this%m_sparseLinear%prepare_matrix(this%m_sparseA, flag)
+            this%m_sparsePreconditionerStale = flag == LA_NO_ERROR
+        else
+            call rbrk_factor_sparse(this, flag)
+        end if
+        if (flag /= LA_NO_ERROR) then
+            this%m_sparsePreconditionerReady = .false.
+            err = ode_callback_error(DIFFEQ_INVALID_OPERATION_ERROR, .false.)
+            return
+        end if
+    else
+        call this%m_linear%factor(this%a, flag)
+        if (flag /= 0) error stop DIFFEQ_INVALID_OPERATION_ERROR
+        call this%log_matrix_factorization()
+    end if
 
     ! Compute df/dx
     fac = sys%get_finite_difference_step()
@@ -249,7 +336,21 @@ subroutine rbrk_form_matrix(this, prevs, sys, h, x, y, f, args, err)
 end subroutine
 
 ! ------------------------------------------------------------------------------
-subroutine rbrk_init_matrices(this, n, usemass)
+integer function rbrk_validate_sparse_matrix(matrix, n) result(flag)
+    type(csr_matrix), intent(in) :: matrix
+    integer, intent(in) :: n
+
+    flag = DIFFEQ_MATRIX_SIZE_ERROR
+    if (size(matrix, 1) /= n .or. size(matrix, 2) /= n) return
+    flag = DIFFEQ_INVALID_OPERATION_ERROR
+    if (.not.allocated(matrix%row_indices)) return
+    if (size(matrix%row_indices) /= n+1) return
+    if (validate_csr_storage(matrix) /= LA_NO_ERROR) return
+    flag = 0
+end function
+
+! ------------------------------------------------------------------------------
+subroutine rbrk_init_matrices(this, n, usemass, sparse)
     !! Allocates internal storage for the system matrices.
     class(rosenbrock), intent(inout) :: this
         !! The rosenbrock object.
@@ -257,10 +358,12 @@ subroutine rbrk_init_matrices(this, n, usemass)
         !! The number of equations being integrated.
     logical, intent(in) :: usemass
         !! True if a mass matrix is used; else, false.
+    logical, intent(in) :: sparse
 
     ! Process
-    if (allocated(this%jac)) then
-        if (size(this%jac, 1) == n .and. size(this%jac, 2) == n) then
+    if (allocated(this%dfdx)) then
+        if (size(this%dfdx) == n .and. (this%m_sparse .eqv. sparse)) then
+            if (sparse) return
             if (usemass .and. .not.allocated(this%mass)) then
                 allocate(this%mass(n, n))
                 this%m_massComputed = .false.
@@ -271,15 +374,22 @@ subroutine rbrk_init_matrices(this, n, usemass)
             ! All is good
             return
         else
-            deallocate(this%jac)
+            if (allocated(this%jac)) deallocate(this%jac)
             if (allocated(this%mass)) deallocate(this%mass)
             deallocate(this%dfdx)
-            deallocate(this%a)
+            if (allocated(this%a)) deallocate(this%a)
             deallocate(this%m_rhs)
             if (allocated(this%m_massPerturbed)) deallocate(this%m_massPerturbed, this%m_derivative, this%m_state)
+            if (allocated(this%m_linear)) deallocate(this%m_linear)
+            if (allocated(this%m_massLinear)) deallocate(this%m_massLinear)
+            this%m_massComputed = .false.
+            this%m_sparsePreconditionerReady = .false.
         end if
     end if
-    if (usemass) then
+    this%m_sparse = sparse
+    if (sparse) then
+        allocate(this%dfdx(n), this%m_rhs(n))
+    else if (usemass) then
         allocate( &
             this%jac(n, n), &
             this%mass(n, n), &
@@ -295,6 +405,7 @@ subroutine rbrk_init_matrices(this, n, usemass)
             this%m_rhs(n) &
         )
     end if
+    if (.not.sparse) allocate(this%m_linear, this%m_massLinear)
 
 end subroutine
 
@@ -335,7 +446,8 @@ subroutine rbrk_attempt_step(this, sys, h, x, y, f, yn, fn, yerr, k, args, err)
     ! Local Variables
     ! Process
     this%m_rhs = f + h * d1 * this%dfdx
-    call this%solve_stage(k(:,1))
+    call this%solve_stage(k(:,1), err)
+    if (err%error_flag /= 0) return
 
     yn = y + a21 * k(:,1)
     call sys%compute_rhs(x + c2 * h, yn, fn, err = err, args = args)
@@ -343,9 +455,10 @@ subroutine rbrk_attempt_step(this, sys, h, x, y, f, yn, fn, yerr, k, args, err)
     if (err%error_flag /= 0) return
 
     this%m_rhs = c21 * k(:,1) / h
-    if (allocated(this%mass)) this%m_rhs = matmul(this%mass, this%m_rhs)
+    call rbrk_apply_mass(this)
     this%m_rhs = fn + h * d2 * this%dfdx + this%m_rhs
-    call this%solve_stage(k(:,2))
+    call this%solve_stage(k(:,2), err)
+    if (err%error_flag /= 0) return
 
     yn = y + a31 * k(:,1) + a32 * k(:,2)
     call sys%compute_rhs(x + c3 * h, yn, fn, err = err, args = args)
@@ -353,9 +466,10 @@ subroutine rbrk_attempt_step(this, sys, h, x, y, f, yn, fn, yerr, k, args, err)
     if (err%error_flag /= 0) return
 
     this%m_rhs = (c31 * k(:,1) + c32 * k(:,2)) / h
-    if (allocated(this%mass)) this%m_rhs = matmul(this%mass, this%m_rhs)
+    call rbrk_apply_mass(this)
     this%m_rhs = fn + h * d3 * this%dfdx + this%m_rhs
-    call this%solve_stage(k(:,3))
+    call this%solve_stage(k(:,3), err)
+    if (err%error_flag /= 0) return
 
     yn = y + a41 * k(:,1) + a42 * k(:,2) + a43 * k(:,3)
     call sys%compute_rhs(x + c4 * h, yn, fn, err = err, args = args)
@@ -363,9 +477,10 @@ subroutine rbrk_attempt_step(this, sys, h, x, y, f, yn, fn, yerr, k, args, err)
     if (err%error_flag /= 0) return
 
     this%m_rhs = (c41 * k(:,1) + c42 * k(:,2) + c43 * k(:,3)) / h
-    if (allocated(this%mass)) this%m_rhs = matmul(this%mass, this%m_rhs)
+    call rbrk_apply_mass(this)
     this%m_rhs = fn + h * d4 * this%dfdx + this%m_rhs
-    call this%solve_stage(k(:,4))
+    call this%solve_stage(k(:,4), err)
+    if (err%error_flag /= 0) return
 
     yn = y + a51 * k(:,1) + a52 * k(:,2) + a53 * k(:,3) + a54 * k(:,4)
     call sys%compute_rhs(x + h, yn, fn, err = err, args = args)
@@ -374,9 +489,10 @@ subroutine rbrk_attempt_step(this, sys, h, x, y, f, yn, fn, yerr, k, args, err)
 
     this%m_rhs = (c51 * k(:,1) + c52 * k(:,2) + c53 * k(:,3) + &
         c54 * k(:,4)) / h
-    if (allocated(this%mass)) this%m_rhs = matmul(this%mass, this%m_rhs)
+    call rbrk_apply_mass(this)
     this%m_rhs = fn + this%m_rhs
-    call this%solve_stage(k(:,5))
+    call this%solve_stage(k(:,5), err)
+    if (err%error_flag /= 0) return
 
 
     yn = yn + k(:,5)
@@ -387,9 +503,10 @@ subroutine rbrk_attempt_step(this, sys, h, x, y, f, yn, fn, yerr, k, args, err)
 
     this%m_rhs = (c61 * k(:,1) + c62 * k(:,2) + c63 * k(:,3) + &
         c64 * k(:,4) + c65 * k(:,5)) / h
-    if (allocated(this%mass)) this%m_rhs = matmul(this%mass, this%m_rhs)
+    call rbrk_apply_mass(this)
     this%m_rhs = fn + this%m_rhs
-    call this%solve_stage(yerr)
+    call this%solve_stage(yerr, err)
+    if (err%error_flag /= 0) return
 
     yn = yn + yerr
     call sys%compute_rhs(x + h, yn, fn, err = err, args = args)
@@ -398,16 +515,63 @@ subroutine rbrk_attempt_step(this, sys, h, x, y, f, yn, fn, yerr, k, args, err)
 end subroutine
 
 ! ------------------------------------------------------------------------------
-subroutine rbrk_solve_stage(this, result)
+subroutine rbrk_apply_mass(this)
+    class(rosenbrock), intent(inout) :: this
+    if (this%m_sparseMassEnabled) then
+        this%m_rhs = matmul(this%m_sparseMass, this%m_rhs)
+    else if (allocated(this%mass)) then
+        this%m_rhs = matmul(this%mass, this%m_rhs)
+    end if
+end subroutine
+
+subroutine rbrk_factor_sparse(this, flag)
+    class(rosenbrock), intent(inout) :: this
+    integer, intent(out) :: flag
+
+    call this%m_sparseLinear%factor(this%m_sparseA, flag)
+    this%m_sparsePreconditionerReady = flag == LA_NO_ERROR
+    this%m_sparsePreconditionerStale = .false.
+    this%m_sparseReferenceApplications = 0
+    if (flag == LA_NO_ERROR .and. .not.this%m_customPreconditioner) call this%log_matrix_factorization()
+end subroutine
+
+subroutine rbrk_solve_stage(this, result, err)
     !! Solves the current stage RHS with the prepared iteration matrix.
     class(rosenbrock), intent(inout) :: this
         !! Integrator owning the matrix factors and RHS buffer.
     real(real64), intent(out) :: result(:)
         !! Computed stage increment.
-    integer :: flag
+    type(ode_callback_error), intent(out) :: err
+    integer :: flag, applications
 
-    call this%m_linear%solve(this%m_rhs, result, flag)
-    if (flag /= 0) error stop DIFFEQ_INVALID_OPERATION_ERROR
+    err = ode_callback_error()
+    if (.not.this%m_sparse) then
+        call this%m_linear%solve(this%m_rhs, result, flag)
+        if (flag /= 0) error stop DIFFEQ_INVALID_OPERATION_ERROR
+        return
+    end if
+    call this%m_sparseLinear%solve_prepared(this%m_rhs, result, flag, applications)
+    if (flag == LA_CONVERGENCE_ERROR .and. this%m_sparsePreconditionerStale) then
+        call rbrk_factor_sparse(this, flag)
+        if (flag == LA_NO_ERROR) &
+            call this%m_sparseLinear%solve_prepared(this%m_rhs, result, flag, applications)
+    end if
+    if (flag /= LA_NO_ERROR) then
+        this%m_sparsePreconditionerReady = .false.
+        if (flag == LA_CONVERGENCE_ERROR) then
+            err = ode_callback_error(DIFFEQ_CONVERGENCE_ERROR, .false.)
+        else
+            err = ode_callback_error(DIFFEQ_INVALID_OPERATION_ERROR, .false.)
+        end if
+        return
+    end if
+    if (.not.this%m_sparsePreconditionerStale .and. this%m_sparseReferenceApplications == 0 .and. &
+        applications > 0) this%m_sparseReferenceApplications = applications
+    if (this%m_sparsePreconditionerStale .and. &
+        applications > max(12, 2 * this%m_sparseReferenceApplications)) then
+        call rbrk_factor_sparse(this, flag)
+        if (flag /= LA_NO_ERROR) err = ode_callback_error(DIFFEQ_INVALID_OPERATION_ERROR, .false.)
+    end if
 end subroutine
 
 ! ------------------------------------------------------------------------------
@@ -523,6 +687,75 @@ subroutine rbrk_interp(this, x, xn, yn, fn, xn1, yn1, fn1, y)
     s = (x - xn) / h
     s1 = 1.0d0 - s
     y = this%rc1 * s1 + s * (this%rc2 + s1 * (this%rc3 + s * this%rc4))
+end subroutine
+
+! ------------------------------------------------------------------------------
+pure function rbrk_get_sparse_parallel_work(this) result(value)
+    class(rosenbrock), intent(in) :: this
+    integer :: value
+    value = this%m_sparseLinear%get_min_parallel_work()
+end function
+
+subroutine rbrk_set_sparse_parallel_work(this, value)
+    class(rosenbrock), intent(inout) :: this
+    integer, intent(in) :: value
+    call this%m_sparseLinear%set_min_parallel_work(value)
+    this%m_sparsePreconditionerReady = .false.
+end subroutine
+
+pure function rbrk_get_sparse_ilu_drop_tolerance(this) result(value)
+    class(rosenbrock), intent(in) :: this
+    real(real64) :: value
+    value = this%m_sparseLinear%get_drop_tolerance()
+end function
+
+subroutine rbrk_set_sparse_ilu_drop_tolerance(this, value)
+    class(rosenbrock), intent(inout) :: this
+    real(real64), intent(in) :: value
+    call this%m_sparseLinear%set_drop_tolerance(value)
+    this%m_sparsePreconditionerReady = .false.
+end subroutine
+
+pure function rbrk_get_sparse_gmres_tolerance(this) result(value)
+    class(rosenbrock), intent(in) :: this
+    real(real64) :: value
+    value = this%m_sparseLinear%get_gmres_tolerance()
+end function
+
+subroutine rbrk_set_sparse_gmres_tolerance(this, value)
+    class(rosenbrock), intent(inout) :: this
+    real(real64), intent(in) :: value
+    call this%m_sparseLinear%set_gmres_tolerance(value)
+end subroutine
+
+pure function rbrk_get_sparse_preconditioner_reuse(this) result(value)
+    class(rosenbrock), intent(in) :: this
+    logical :: value
+    value = this%m_reuseSparsePreconditioner
+end function
+
+subroutine rbrk_set_sparse_preconditioner_reuse(this, value)
+    class(rosenbrock), intent(inout) :: this
+    logical, intent(in) :: value
+    this%m_reuseSparsePreconditioner = value
+    this%m_sparsePreconditionerReady = .false.
+end subroutine
+
+subroutine rbrk_set_sparse_preconditioner(this, preconditioner)
+    !! Borrows a user-owned preconditioner, which must outlive the integrator's use of it.
+    class(rosenbrock), intent(inout) :: this
+    class(sparse_preconditioner), target, intent(inout) :: preconditioner
+    call this%m_sparseLinear%set_preconditioner(preconditioner)
+    this%m_customPreconditioner = .true.
+    this%m_sparsePreconditionerReady = .false.
+end subroutine
+
+subroutine rbrk_clear_sparse_preconditioner(this)
+    !! Restores the default ILUT preconditioner.
+    class(rosenbrock), intent(inout) :: this
+    call this%m_sparseLinear%clear_preconditioner()
+    this%m_customPreconditioner = .false.
+    this%m_sparsePreconditionerReady = .false.
 end subroutine
 
 ! ------------------------------------------------------------------------------

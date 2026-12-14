@@ -1,7 +1,7 @@
 module diffeq_sparse_workspace
     use iso_fortran_env, only : real64
     use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
-    use linalg, only : csr_matrix, msr_matrix, size, lu_factor, &
+    use linalg, only : csr_matrix, msr_matrix, size, lu_factor, linear_operator, &
         csr_operator, ilu_preconditioner, gmres_solve, iterative_solver_info, &
         validate_csr_storage, validate_msr_lu, default_triangular_parallel_work
     use diffeq_errors, only : DIFFEQ_INVALID_INPUT_ERROR
@@ -11,12 +11,31 @@ module diffeq_sparse_workspace
         LA_INVALID_OPERATION_ERROR, LA_CONVERGENCE_ERROR
     implicit none
     private
-    public :: sparse_solver_workspace
+    public :: sparse_solver_workspace, sparse_preconditioner
+
+    type, abstract, extends(linear_operator) :: sparse_preconditioner
+        !! User-defined right preconditioner. `setup` receives the current CSR
+        !! iteration matrix and must return zero on success. Its size bindings
+        !! must report both dimensions, and `apply` must compute the approximate
+        !! inverse times its input. The operator must remain fixed during GMRES.
+    contains
+        procedure(prepare_sparse_preconditioner), deferred :: setup
+    end type
+
+    abstract interface
+        subroutine prepare_sparse_preconditioner(this, a, flag)
+            import :: sparse_preconditioner, csr_matrix
+            class(sparse_preconditioner), intent(inout) :: this
+            type(csr_matrix), intent(in) :: a
+            integer, intent(out) :: flag
+        end subroutine
+    end interface
 
     type :: sparse_solver_workspace
         private
         type(csr_operator), allocatable :: op
         type(ilu_preconditioner), allocatable :: preconditioner
+        class(sparse_preconditioner), pointer :: custom_preconditioner => null()
         type(csr_matrix), allocatable :: checked_matrix
             ! Snapshot for detecting changes in the matrix-taking solve interface.
         integer :: min_parallel_work = default_triangular_parallel_work
@@ -35,9 +54,24 @@ module diffeq_sparse_workspace
         procedure :: set_drop_tolerance => sparse_set_drop_tolerance
         procedure :: get_gmres_tolerance => sparse_get_gmres_tolerance
         procedure :: set_gmres_tolerance => sparse_set_gmres_tolerance
+        procedure :: set_preconditioner => sparse_set_preconditioner
+        procedure :: clear_preconditioner => sparse_clear_preconditioner
     end type
 
 contains
+subroutine sparse_set_preconditioner(this, preconditioner)
+    class(sparse_solver_workspace), intent(inout) :: this
+    class(sparse_preconditioner), target, intent(inout) :: preconditioner
+    call sparse_invalidate(this)
+    this%custom_preconditioner => preconditioner
+end subroutine
+
+subroutine sparse_clear_preconditioner(this)
+    class(sparse_solver_workspace), intent(inout) :: this
+    call sparse_invalidate(this)
+    nullify(this%custom_preconditioner)
+end subroutine
+
 pure function sparse_get_min_parallel_work(this) result(value)
     class(sparse_solver_workspace), intent(in) :: this
     integer :: value
@@ -110,12 +144,20 @@ subroutine sparse_factor(this, a, flag)
     if (size(a, 2) /= n) return
     stored = size(a%values)
     flag = LA_MATRIX_FORMAT_ERROR
+    if (size(a%row_indices) /= n+1) return
     if (size(a%column_indices) /= stored) return
     if (a%row_indices(1) /= 1 .or. a%row_indices(n+1) /= stored+1) return
     if (any(a%row_indices < 1) .or. any(a%row_indices > stored+1)) return
     if (any(a%row_indices(2:) < a%row_indices(:n))) return
     if (any(a%column_indices < 1) .or. any(a%column_indices > n)) return
-
+    if (associated(this%custom_preconditioner)) then
+        flag = validate_csr_storage(a)
+        if (flag /= LA_NO_ERROR) return
+        call this%custom_preconditioner%setup(a, flag)
+        if (flag /= LA_NO_ERROR) return
+        call this%prepare_matrix(a, flag)
+        return
+    end if
     allocate(ju(n))
     call lu_factor(a, ilu, ju, droptol=this%drop_tolerance, flag=ierr)
     if (ierr /= LA_NO_ERROR) then
@@ -137,13 +179,18 @@ subroutine sparse_prepare_matrix(this, a, flag)
     if (allocated(this%op)) deallocate(this%op)
     if (allocated(this%checked_matrix)) deallocate(this%checked_matrix)
     flag = LA_NOT_INITIALIZED_ERROR
-    if (.not.allocated(this%preconditioner)) return
+    if (.not.allocated(this%preconditioner) .and. .not.associated(this%custom_preconditioner)) return
     flag = validate_csr_storage(a)
     if (flag /= LA_NO_ERROR) return
     flag = LA_MATRIX_NOT_SQUARE_ERROR
     if (size(a, 1) /= size(a, 2)) return
     flag = LA_MATRIX_DIMENSION_ERROR
-    if (size(a, 1) /= this%preconditioner%size(1)) return
+    if (associated(this%custom_preconditioner)) then
+        if (size(a, 1) /= this%custom_preconditioner%size(1) .or. &
+            size(a, 2) /= this%custom_preconditioner%size(2)) return
+    else
+        if (size(a, 1) /= this%preconditioner%size(1)) return
+    end if
     allocate(this%op, source=csr_operator(a))
     flag = LA_NO_ERROR
 end subroutine
@@ -162,9 +209,13 @@ subroutine sparse_solve(this, a, b, x, flag)
     flag = LA_NO_ERROR
     if (all(b == 0.0d0)) return
     flag = LA_NOT_INITIALIZED_ERROR
-    if (.not.allocated(this%preconditioner)) return
+    if (.not.allocated(this%preconditioner) .and. .not.associated(this%custom_preconditioner)) return
     flag = LA_MATRIX_DIMENSION_ERROR
-    if (this%preconditioner%size(1) /= size(b)) return
+    if (associated(this%custom_preconditioner)) then
+        if (this%custom_preconditioner%size(1) /= size(b)) return
+    else
+        if (this%preconditioner%size(1) /= size(b)) return
+    end if
 
     matches = .false.
     if (allocated(this%checked_matrix) .and. allocated(this%op)) then
@@ -218,11 +269,19 @@ subroutine sparse_solve_prepared(this, b, x, flag, applications, tolerance)
     flag = LA_NO_ERROR
     if (all(b == 0.0d0)) return
     flag = LA_NOT_INITIALIZED_ERROR
-    if (.not.allocated(this%op) .or. .not.allocated(this%preconditioner)) return
+    if (.not.allocated(this%op)) return
+    if (.not.allocated(this%preconditioner) .and. .not.associated(this%custom_preconditioner)) return
     flag = LA_MATRIX_DIMENSION_ERROR
-    if (this%op%size(1) /= n .or. this%preconditioner%size(1) /= n) return
-    call gmres_solve(this%op, b, solution, preconditioner=this%preconditioner, &
-        im=min(n,50), tol=solve_tolerance, maxits=200, flag=ierr, info=info)
+    if (this%op%size(1) /= n) return
+    if (associated(this%custom_preconditioner)) then
+        if (this%custom_preconditioner%size(1) /= n) return
+        call gmres_solve(this%op, b, solution, preconditioner=this%custom_preconditioner, &
+            im=min(n,50), tol=solve_tolerance, maxits=200, flag=ierr, info=info)
+    else
+        if (this%preconditioner%size(1) /= n) return
+        call gmres_solve(this%op, b, solution, preconditioner=this%preconditioner, &
+            im=min(n,50), tol=solve_tolerance, maxits=200, flag=ierr, info=info)
+    end if
     if (present(applications)) applications = info%preconditioner_applications
     if (ierr == LA_INVALID_OPERATION_ERROR .or. info%backend_status /= 0) ierr = LA_CONVERGENCE_ERROR
     if (ierr == LA_INVALID_INPUT_ERROR) then
