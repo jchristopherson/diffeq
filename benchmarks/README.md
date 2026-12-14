@@ -13,17 +13,21 @@ cmake --build build --config Release --target sparse_bdf_benchmark parallel_jaco
 
 [dense_solver_benchmark.f90](dense_solver_benchmark.f90) runs one selected
 solver per process. Its manufactured nonlinear ODE has a dense, state-dependent
-analytical Jacobian. For `i = 1..n`, it uses
+Jacobian. For `i = 1..n`, it uses
 
 ```
-y' = z' - D(y-z) + W(sin(y)-sin(z))
+y' = z' - D(y-z) + W(sin(q*y)-sin(q*z))
 z_i = a_i (cos(2t) + 0.25 sin(3t))
 a_i = 0.5 + 0.5 sin(pi i/(n+1))
 D_ii = 0.5 + 3.5(i-1)/(n-1)       [nonstiff]
-     = 5 + 95(i-1)/(n-1)           [stiff, transient]
+     = 5 + 95(i-1)/(n-1)           [other problems]
 W_ij = (2/n) sin(ij/(n+1)).
 ```
 
+The coupling frequency `q` is 8 for `strong` and `strong-fd`, and 1 for the
+other problems. `stiff-fd` and `strong-fd` omit the analytical Jacobian
+callback so the solver uses its finite-difference Jacobian. The standalone
+analytical-Jacobian check still runs for every problem.
 For `transient`, add `0.25*a_i*exp(-D_ii*t)` to `z_i`, including its
 derivative in the forcing. The initial state is `z(0)` and the exact solution
 is `z(t)`. The program checks the Jacobian against finite differences away
@@ -36,13 +40,16 @@ tolerances. Integration failure, invalid arguments, nonfinite output, or an
 accuracy failure produces a nonzero exit.
 
 Arguments are `[solver [problem [states [repetitions [reuses [band]]]]]]`,
-where `problem` is `stiff`, `nonstiff`, or `transient`. Defaults are
+where `problem` is `stiff`, `nonstiff`, `transient`, `stiff-fd`, `strong`,
+or `strong-fd`. Defaults are
 `bdf-modified stiff 64 5`; state count is 4--512 and repetitions must be
 positive. The optional nonnegative reuse limit and finite nonnegative relative
 step-size reuse band apply only to BDF. They default to the solver settings,
 currently `20` and `0.3`; zero reuses disables cross-step reuse. Solver names
 are `adams`, `bdf-full`, `bdf-modified`, `bdf-quasi`,
-`rk23`, `rk45`, `rk853`, `tsit54`, `rosenbrock`, `kc4`, and `kc5`. The BDF
+`rk23`, `rk45`, `rk853`, `tsit54`, `rosenbrock`, `kc4`, `kc5`,
+`kc4-midpoint`, and `kc5-midpoint`. The midpoint variants enable the
+Kennedy--Carpenter auxiliary-substep dense output option. The BDF
 names select full Newton, modified Newton, and good-Broyden quasi-Newton,
 respectively. BDF may fall back to another scheme on a failed corrector, so
 the selection does not prove that every iteration used that scheme.
@@ -57,6 +64,9 @@ $env:OPENBLAS_NUM_THREADS = "1"
 .\build\benchmarks\dense_solver_benchmark.exe bdf-modified transient 128 5 0 0
 .\build\benchmarks\dense_solver_benchmark.exe bdf-modified transient 128 5 20 0.3
 .\build\benchmarks\dense_solver_benchmark.exe bdf-modified transient 128 5 200 2.0
+.\build\benchmarks\dense_solver_benchmark.exe kc4 strong 128 5
+.\build\benchmarks\dense_solver_benchmark.exe kc4 strong-fd 128 5
+.\build\benchmarks\dense_solver_benchmark.exe kc5-midpoint transient 128 3
 foreach ($solver in "adams", "bdf-full", "bdf-modified", "bdf-quasi",
     "rk23", "rk45", "rk853", "tsit54", "rosenbrock", "kc4", "kc5") {
     .\build\benchmarks\dense_solver_benchmark.exe $solver stiff 64 10
@@ -287,6 +297,132 @@ processes, each averaging three solves:
 | 64 | 21.364 | 7.597 | 14.334 |
 | 128 | 69.186 | 22.604 | 42.574 |
 | 256 | 281.227 | 75.638 | 138.556 |
+
+### Kennedy--Carpenter Jacobian and factorization study
+
+KC4 and KC5 use simplified Newton with the exact current stage residual and
+one factorization of `M - h*gamma*J` across the implicit stages. The
+Jacobian persists across steps until Newton converges slowly or fails.
+Factors are invalidated when that Jacobian is refreshed, the step coefficient
+changes, or a state-dependent mass is recomputed. Newton failure with a stale
+Jacobian refreshes it and retries; failure with a current Jacobian rejects
+the step. The contraction-rate refresh test is 0.03.
+
+The measurements below used isolated prototypes and the same GNU Fortran,
+MKL, hardware, and single-thread settings as the Rosenbrock study. Times are
+medians of three interleaved process runs, each averaging three timed solves.
+Explicit `system_clock` instrumentation adds overhead; these are not sampling
+profiles. The prototypes have **not** been applied to the library.
+
+On `stiff` with 128 states, the baseline performed 75 factorizations for KC4
+and 46 for KC5, but evaluated each analytical Jacobian only once. In one
+KC4 run averaging 33.2 ms per solve, factor setup took about 11.0 ms and
+stage iterations 21.2 ms, of which linear solves took 13.0 ms. The latter is
+included in stage time; interval timings and timer overhead should not be
+added as independent costs.
+
+**Jacobian reuse.** An isolated comparison refreshed the Jacobian at each
+accepted step. On `strong` at 128 states, more frequent refreshes reduced
+Newton/RHS work enough to win with the cheap analytical Jacobian, while the
+finite-difference Jacobian made refresh much more expensive:
+
+| Solver / Jacobian | Reuse ms | Refresh ms | RHS reuse / refresh | Jacobians reuse / refresh |
+|---|---:|---:|---:|---:|
+| KC4 analytical | 43.642 | 39.367 | 1,159 / 952 | 2 / 72 |
+| KC5 analytical | 36.562 | 32.519 | 1,044 / 879 | 4 / 42 |
+| KC4 finite difference | 46.318 | 137.791 | 1,417 / 10,240 | 2 / 72 |
+| KC5 finite difference | 43.788 | 90.044 | 1,560 / 6,297 | 4 / 42 |
+
+RHS counts include finite-difference evaluations. Each comparison passed the
+benchmark's exact-solution check; the counts and timings depend on Jacobian
+cost and how rapidly it changes. Lowering the contraction-rate refresh
+threshold from 0.03 to 0.01 gave 41.829 -> 40.100 ms for KC4 and
+38.055 -> 33.473 ms for KC5 with the analytical Jacobian in a separate
+interleaved comparison. With finite differences, the same change gave
+48.308 -> 60.832 ms and 44.461 -> 61.872 ms, respectively. An adaptive
+refresh policy would need to weigh actual Jacobian cost against additional
+Newton work rather than simply refresh more often.
+
+**Reuse factors at a different step size.** A separate prototype kept the
+old factorization when `abs(h_new - h_factor) <= band*abs(h_factor)`, but
+still evaluated the stage residual at the actual new step size. On a failed
+iteration with mismatched factors it refactored for the current step and
+retried before the existing Jacobian-refresh/rejection logic. It reduced
+factorizations, but often increased RHS and stage-solve work:
+
+| Stiff problem | Baseline ms | 5% band ms | Factorizations baseline / 5% | RHS baseline / 5% |
+|---|---:|---:|---:|---:|
+| KC4, 128 | 33.441 | 32.200 | 75 / 41 | 823 / 969 |
+| KC4, 256 | 127.001 | 118.997 | 76 / 41 | 833 / 986 |
+| KC5, 128 | 25.417 | 26.775 | 46 / 31 | 679 / 824 |
+| KC5, 256 | 90.978 | 95.031 | 46 / 31 | 664 / 811 |
+
+At 10%, KC5 stiff 128 took 29.847 ms versus 25.391 ms, and Jacobian
+evaluations rose from 1 to 7: slow convergence can also trigger refreshes
+when the factorization, rather than the Jacobian, is stale. The 1% band saved
+few factors. Normal 1%, 5%, and 10% runs did not exercise the retry; a
+deliberately aggressive 100% band on `strong` KC5 exercised one exact-factor
+retry successfully. This experiment needs broader failure and numerical
+testing and is not an unconditional improvement.
+
+**Retain an accepted step size.** Another prototype left the controller's
+rejection behavior unchanged. After an accepted step, if it proposed a
+larger step no more than 15% above the current one, and current factors
+were available with no pending Jacobian refresh, the prototype kept the
+current step instead. Thus the retained factorization still matched the
+actual step. This changes the adaptive trajectory and can add steps.
+
+| Problem | Baseline ms | Retained-step ms | Factorizations baseline / retained |
+|---|---:|---:|---:|
+| KC4 stiff, 128 | 32.605 | 29.277 | 75 / 49 |
+| KC4 stiff, 256 | 129.073 | 108.706 | 76 / 50 |
+| KC5 stiff, 128 | 25.587 | 22.555 | 46 / 30 |
+| KC5 stiff, 256 | 92.030 | 87.292 | 46 / 31 |
+| KC4 transient, 256 | 153.934 | 138.256 | 90 / 63 |
+
+For transient with 128 states at a tighter `1e-8` tolerance in the isolated
+benchmark, KC5 changed from 48.344 to 48.210 ms and from 76 to 55
+factorizations; at 256 states it changed from 171.131 to 160.374 ms and
+76 to 55 factorizations. The checks passed, but the smaller case shows that
+fewer factorizations need not translate to a meaningful speedup. The
+retained-step prototype and the 10% factor-band prototype passed the main
+solver, dense-output, and callback-status regression executables. Before
+adoption, validate accuracy, long-term step-size behavior, reverse integration,
+step limits, rejected steps, events, and state-dependent/singular mass
+matrices. In particular, a state-dependent mass invalidates factors even when
+the step size is retained.
+
+**KC5 transient accuracy.** At the benchmark's `1e-7` tolerances, KC5 fails
+the `1e-4` global-error check for transient 128 and 256 states: maximum
+errors are approximately 1.057e-4 and 1.181e-4 at `t = 0.005`. For the
+128-state baseline, the adjacent accepted states at `t = 0.0017235` and
+`0.0107804` had errors about 1.6e-10 and 2.0e-6. A separate cubic Hermite
+interpolation using the *exact* solution and derivatives at those rounded
+endpoints has error about 1.065e-4 at `t = 0.005`, strongly implicating
+the current cubic dense output rather than factor reuse. Tightening the
+integration tolerances to `1e-8` reduced the checked error to 2.31e-5, still
+well above the requested local tolerance.
+
+The optional `kc5-midpoint` mode now computes an error-controlled auxiliary
+midpoint and uses two cubic pieces. In a subsequent GNU Fortran 15.2 `-O3`
+Windows shared-library build with Intel MKL and one OpenMP and MKL thread, one
+process with three timed solves gave the following results:
+
+| Transient states | Default error at `t = 0.005` | Midpoint maximum checked error | Midpoint mean time |
+|---|---:|---:|---:|
+| 128 | 1.057e-4 | 5.875e-6 | 71.4 ms |
+| 256 | 1.181e-4 | 2.634e-6 | 246.1 ms |
+
+These are different runs, not a controlled timing comparison. The midpoint
+mode can change Jacobian refreshes and the main step trajectory. The
+additional implicit solves can be expensive, and neither local tolerances nor
+these examples guarantee interpolation
+accuracy. For singular mass matrices the option instead uses three auxiliary
+states and a quartic, avoiding potentially inconsistent algebraic derivatives;
+it does not enforce nonlinear DAE constraints between states.
+In one additional five-solve run of `stiff 128`, default KC5 averaged 27.0 ms
+and midpoint KC5 averaged 51.3 ms; their maximum checked errors were
+6.625e-7 and 3.845e-7, respectively.
 
 ## Sparse BDF benchmark
 

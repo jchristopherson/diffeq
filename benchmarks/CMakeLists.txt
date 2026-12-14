@@ -48,6 +48,18 @@ if (BUILD_TESTING)
         set_tests_properties(dense_solver_${solver}_transient PROPERTIES
             ENVIRONMENT "OMP_NUM_THREADS=1;MKL_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1")
     endforeach()
+    foreach(solver kc4 kc5)
+        foreach(problem stiff-fd strong strong-fd)
+            add_test(NAME dense_solver_${solver}_${problem}
+                COMMAND $<TARGET_FILE:dense_solver_benchmark> ${solver} ${problem} 16 2)
+            set_tests_properties(dense_solver_${solver}_${problem} PROPERTIES
+                ENVIRONMENT "OMP_NUM_THREADS=1;MKL_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1")
+        endforeach()
+    endforeach()
+    add_test(NAME dense_solver_kc5_midpoint_transient
+        COMMAND $<TARGET_FILE:dense_solver_benchmark> kc5-midpoint transient 128 1)
+    set_tests_properties(dense_solver_kc5_midpoint_transient PROPERTIES
+        ENVIRONMENT "OMP_NUM_THREADS=1;MKL_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1")
     add_test(NAME dense_solver_bdf_no_reuse
         COMMAND $<TARGET_FILE:dense_solver_benchmark> bdf-modified transient 16 2 0 0)
     set_tests_properties(dense_solver_bdf_no_reuse PROPERTIES

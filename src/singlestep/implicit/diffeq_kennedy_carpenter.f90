@@ -63,10 +63,23 @@ module diffeq_kennedy_carpenter
         !! Stage matrices use pivoted LU with a rank-revealing QR fallback.
         !! The physical mass matrix still uses an SVD to identify algebraic
         !! directions when constructing a consistent initial derivative.
+        !!
+        !! Dense output defaults to cubic Hermite interpolation. Optional
+        !! midpoint substepping prepares two cubic pieces, or a quartic through
+        !! five states for singular mass matrices, at the cost of additional
+        !! implicit solves whenever dense output is needed. The
+        !! midpoint is error-controlled using the integration tolerances, but
+        !! the interpolation error itself is not controlled by those tolerances.
         real(real64), private, allocatable, dimension(:,:) :: m_mass
         real(real64), private, allocatable, dimension(:) :: m_startDerivative
         logical, private :: m_haveStartDerivative = .false.
             !! Whether the retained start-derivative buffer holds current-step data.
+        logical, private :: m_midpointDense = .false., m_haveMidpoint = .false.
+        logical, private :: m_singularMass = .false., m_denseLagrange = .false.
+        real(real64), private :: m_denseStart, m_denseEnd, m_midpointX
+        real(real64), private, allocatable :: m_midpoint(:), m_midpointDerivative(:)
+        real(real64), private :: m_denseNodes(3)
+        real(real64), private, allocatable :: m_denseInterior(:,:)
         logical, private :: m_massComputed = .false.
         integer, private :: m_newtonIterLimit = 12
             ! The limit on the number of Newton iterations per stage.
@@ -105,6 +118,10 @@ module diffeq_kennedy_carpenter
             !! Gets the Newton iteration convergence tolerance.
         procedure, public :: set_newton_tolerance => kc_set_newton_tolerance
             !! Sets the Newton iteration convergence tolerance.
+        procedure, public :: get_midpoint_dense_output => kc_get_midpoint_dense_output
+            !! Gets whether midpoint substepping is used for dense output.
+        procedure, public :: set_midpoint_dense_output => kc_set_midpoint_dense_output
+            !! Enables or disables midpoint substepping for dense output.
         procedure, public :: pre_step_action => kc_pre_step
             !! Performs any pre-step actions.
         procedure, public :: attempt_step => kc_attempt_step
@@ -171,7 +188,34 @@ subroutine kc_solve(this, sys, x, iv, store_iv, err, args)
     this%m_factorStep = 0.0d0
     this%m_massSvdCurrent = .false.
     this%m_haveStartDerivative = .false.
+    this%m_haveMidpoint = .false.
     call ssi_ode_solver(this, sys, x, iv, store_iv = store_iv, err = err, args = args)
+end subroutine
+
+! ------------------------------------------------------------------------------
+pure function kc_get_midpoint_dense_output(this) result(rst)
+    class(kennedy_carpenter), intent(in) :: this
+    logical :: rst
+    rst = this%m_midpointDense
+end function
+
+subroutine kc_set_midpoint_dense_output(this, enabled)
+    !! Enables an error-controlled auxiliary integration to the midpoint of
+    !! each accepted step requiring dense output. Two Hermite pieces use that
+    !! midpoint and its derivative. For singular mass matrices, a quartic
+    !! through the endpoints and three auxiliary states avoids relying on
+    !! potentially inconsistent algebraic stage derivatives. This also applies
+    !! to event localization.
+    !! Neither interpolation preserves nonlinear DAE constraints exactly.
+    !! Auxiliary steps may be shorter than the configured minimum main step;
+    !! the configured step limit bounds all auxiliary attempts for each main
+    !! step. Reported RHS and Jacobian evaluations and stage factorizations
+    !! include auxiliary work, while step counts refer to the main integration.
+    class(kennedy_carpenter), intent(inout) :: this
+    logical, intent(in) :: enabled
+    this%m_midpointDense = enabled
+    this%m_haveMidpoint = .false.
+    call this%invalidate_dense_output()
 end subroutine
 
 ! ------------------------------------------------------------------------------
@@ -262,7 +306,7 @@ end subroutine
 
 ! ------------------------------------------------------------------------------
 subroutine kc_post_step(this, sys, dense, x, xn, y, yn, f, fn, k, args, err)
-    !! Retains the first-stage derivative for cubic Hermite interpolation.
+    !! Prepares the interpolant for the accepted step.
     !!
     !! For a mass-matrix problem, the driver's f is a raw RHS rather than a
     !! derivative. The first stage supplies the consistent left-end slope;
@@ -293,8 +337,110 @@ subroutine kc_post_step(this, sys, dense, x, xn, y, yn, f, fn, k, args, err)
         !! An optional argument that can be used to pass information
         !! in and out of the differential equation subroutine.
 
+    err = ode_callback_error()
+    this%m_haveMidpoint = .false.
     this%m_startDerivative = k(:,1)
     this%m_haveStartDerivative = .true.
+    if (dense .and. this%m_midpointDense) then
+        this%m_denseLagrange = sys%has_mass_matrix() .and. this%m_singularMass
+        call kc_prepare_midpoint(this, sys, x, xn, y, f, args, err)
+    end if
+end subroutine
+
+! ------------------------------------------------------------------------------
+subroutine kc_prepare_midpoint(this, sys, x, xn, y, f, args, err)
+    class(kennedy_carpenter), intent(inout) :: this
+    class(ode_container), intent(inout) :: sys
+    real(real64), intent(in) :: x, xn, y(:), f(:)
+    class(*), intent(in), optional :: args
+    type(ode_callback_error), intent(out) :: err
+    real(real64) :: t, h, remaining, ei, targets(3)
+    real(real64) :: state(size(y)), rhs(size(y)), trial(size(y)), derivative(size(y)), error(size(y))
+    real(real64) :: stages(size(y), this%get_stage_count())
+    integer :: attempt, index, ntargets
+    logical :: refreshBefore
+
+    err = ode_callback_error()
+    ntargets = 1
+    targets(1) = x + 0.5d0 * (xn - x)
+    if (this%m_denseLagrange) then
+        ntargets = 3
+        targets = [x + 0.25d0 * (xn - x), x + 0.5d0 * (xn - x), x + 0.75d0 * (xn - x)]
+        if (allocated(this%m_denseInterior)) then
+            if (size(this%m_denseInterior, 1) /= size(y)) deallocate(this%m_denseInterior)
+        end if
+        if (.not.allocated(this%m_denseInterior)) allocate(this%m_denseInterior(size(y),3))
+    end if
+    do index = 1, ntargets
+        if (targets(index) == x .or. targets(index) == xn) then
+            err = ode_callback_error(DIFFEQ_STEP_SIZE_TOO_SMALL_ERROR, .false.)
+            return
+        end if
+        if (index > 1) then
+            if (targets(index) == targets(index-1)) then
+                err = ode_callback_error(DIFFEQ_STEP_SIZE_TOO_SMALL_ERROR, .false.)
+                return
+            end if
+        end if
+    end do
+    index = 1
+    t = x
+    h = targets(index) - x
+    state = y
+    rhs = f
+    refreshBefore = this%m_refreshJac
+    do attempt = 1, this%get_step_limit()
+        remaining = targets(index) - t
+        if (abs(h) > abs(remaining)) h = remaining
+        if (t + h == t) then
+            err = ode_callback_error(DIFFEQ_STEP_SIZE_TOO_SMALL_ERROR, .false.)
+            goto 900
+        end if
+        call kc_attempt_step(this, sys, h, t, state, rhs, trial, derivative, error, stages, args, err)
+        if (err%error_flag /= 0) goto 900
+        ei = this%compute_error_norm(state, trial, error)
+        if (.not.ieee_is_finite(ei)) then
+            err = ode_callback_error(DIFFEQ_INVALID_OPERATION_ERROR, .false.)
+            goto 900
+        end if
+        if (ei > 1.0d0) then
+            h = 0.5d0 * h
+            cycle
+        end if
+        state = trial
+        this%m_jacCurrent = .false.
+        if (t + h == targets(index)) then
+            t = targets(index)
+            if (this%m_denseLagrange) then
+                this%m_denseNodes(index) = t
+                this%m_denseInterior(:,index) = state
+            else
+                this%m_midpointX = t
+                this%m_midpoint = state
+                this%m_midpointDerivative = derivative
+            end if
+            if (index == ntargets) then
+                this%m_denseStart = x
+                this%m_denseEnd = xn
+                this%m_haveMidpoint = .true.
+                goto 900
+            end if
+            index = index + 1
+            h = targets(index) - t
+        else
+            t = t + h
+        end if
+        call sys%compute_rhs(t, state, rhs, args = args, err = err)
+        call this%log_function_evaluation()
+        if (err%error_flag /= 0) goto 900
+    end do
+    err = ode_callback_error(DIFFEQ_ITERATION_COUNT_EXCEEDED_ERROR, .false.)
+900 continue
+    ! Auxiliary factors do not correspond to the next main step. Its
+    ! Jacobian may still be reused as a stale Jacobian, subject to refresh.
+    this%m_haveFactor = .false.
+    this%m_jacCurrent = .false.
+    this%m_refreshJac = this%m_refreshJac .or. refreshBefore
 end subroutine
 
 ! ------------------------------------------------------------------------------
@@ -394,6 +540,7 @@ subroutine kc_attempt_step(this, sys, h, x, y, f, yn, fn, yerr, k, args, err)
     ! Initialization
     n = size(y)
     usemass = sys%has_mass_matrix()
+    this%m_singularMass = .false.
     massDependent = sys%get_is_mass_matrix_dependent()
     call kc_table(this, a, b, d, c, stages)
     hg = h * a(2,2)
@@ -785,6 +932,7 @@ subroutine kc_consistent_derivative(this, sys, x, y, f, massDependent, &
     scale = max(1.0d0, this%m_svdValues(1))
     rank_tolerance = 100.0d0 * epsilon(1.0d0) * scale
     rank = count(this%m_svdValues > rank_tolerance)
+    this%m_singularMass = rank < n
 
     if (rank == n) then
         call this%m_initialLinear%factor(this%m_mass, flag, qr_only = .true.)
@@ -968,8 +1116,9 @@ end subroutine
 subroutine kc_interpolate(this, x, xn, yn, fn, xn1, yn1, fn1, y)
     !! Performs the interpolation.
     !!
-    !! A cubic Hermite polynomial is constructed from the solution and
-    !! derivative values at each end of the step.
+    !! Cubic Hermite interpolation uses either the step endpoints or, when
+    !! enabled and prepared, the midpoint and the endpoints. Singular mass
+    !! matrices instead use a quartic through five computed states.
     class(kennedy_carpenter), intent(in) :: this
         !! The kennedy_carpenter object.
     real(real64), intent(in) :: x
@@ -992,22 +1141,57 @@ subroutine kc_interpolate(this, x, xn, yn, fn, xn1, yn1, fn1, y)
         !! An N-element array where this routine will write the
         !! solution values interpolated at x.
 
-    ! Local Variables
-    real(real64) :: h, s
-
-    ! Initialization
-    h = xn1 - xn
-    s = (x - xn) / h
-
-    ! Process
-    y = (2.0d0 * s**3 - 3.0d0 * s**2 + 1.0d0) * yn + &
-        (-2.0d0 * s**3 + 3.0d0 * s**2) * yn1 + &
-        (s**3 - s**2) * h * fn1
-    if (this%m_haveStartDerivative) then
-        y = y + (s**3 - 2.0d0 * s**2 + s) * h * this%m_startDerivative
-    else
-        y = y + (s**3 - 2.0d0 * s**2 + s) * h * fn
+    if (this%m_haveMidpoint) then
+        if (xn == this%m_denseStart .and. xn1 == this%m_denseEnd) then
+            if (this%m_denseLagrange) then
+                block
+                    real(real64) :: s, nodes(5), weights(5)
+                    integer :: i, j
+                    s = (x - xn) / (xn1 - xn)
+                    nodes(1) = 0.0d0
+                    nodes(2:4) = (this%m_denseNodes - xn) / (xn1 - xn)
+                    nodes(5) = 1.0d0
+                    weights = 1.0d0
+                    do i = 1, 5
+                        do j = 1, 5
+                            if (j /= i) weights(i) = weights(i) * (s - nodes(j)) / (nodes(i) - nodes(j))
+                        end do
+                    end do
+                    y = weights(1) * yn + weights(5) * yn1
+                    do i = 1, 3
+                        y = y + weights(i+1) * this%m_denseInterior(:,i)
+                    end do
+                end block
+                return
+            end if
+            if ((xn1 > xn .and. x <= this%m_midpointX) .or. &
+                (xn1 < xn .and. x >= this%m_midpointX)) then
+                call kc_hermite(x, xn, yn, this%m_startDerivative, this%m_midpointX, &
+                    this%m_midpoint, this%m_midpointDerivative, y)
+            else
+                call kc_hermite(x, this%m_midpointX, this%m_midpoint, this%m_midpointDerivative, &
+                    xn1, yn1, fn1, y)
+            end if
+            return
+        end if
     end if
+    if (this%m_haveStartDerivative) then
+        call kc_hermite(x, xn, yn, this%m_startDerivative, xn1, yn1, fn1, y)
+    else
+        call kc_hermite(x, xn, yn, fn, xn1, yn1, fn1, y)
+    end if
+end subroutine
+
+subroutine kc_hermite(x, x0, y0, f0, x1, y1, f1, y)
+    real(real64), intent(in) :: x, x0, x1, y0(:), f0(:), y1(:), f1(:)
+    real(real64), intent(out) :: y(:)
+    real(real64) :: h, s
+    h = x1 - x0
+    s = (x - x0) / h
+    y = (2.0d0 * s**3 - 3.0d0 * s**2 + 1.0d0) * y0 + &
+        (-2.0d0 * s**3 + 3.0d0 * s**2) * y1 + &
+        (s**3 - s**2) * h * f1
+    y = y + (s**3 - 2.0d0 * s**2 + s) * h * f0
 end subroutine
 
 ! ------------------------------------------------------------------------------

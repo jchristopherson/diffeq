@@ -146,6 +146,7 @@ integrators:
 | `set_step_size_control_parameter` | Sets the PI controller parameter used by the Kennedy-Carpenter solvers. Rosenbrock and the multi-step solvers use their own step-size estimators. |
 | `set_maximum_order` / `get_maximum_order` | Bound the order of a multi-step solver. A request above what the method supports is clamped rather than rejected. |
 | `set_newton_step_limit` / `set_newton_tolerance` | Govern the Newton iteration used by `bdf` and the Kennedy-Carpenter solvers. For the Kennedy-Carpenter solvers the defaults are 12 iterations and a tolerance of $10^{-8}$; the effective tolerance is further capped at 1% of the smallest integration tolerance so that the Newton error stays below the local error estimate. |
+| `set_midpoint_dense_output` | Enables optional auxiliary substeps for Kennedy-Carpenter dense output and event localization; disabled by default. |
 | `set_maximum_step_size` / `set_minimum_step_size` | Bound adaptive step sizes. |
 | `set_allow_overshoot` | Controls whether a final integration step may pass the requested endpoint and be interpolated back. |
 
@@ -326,6 +327,25 @@ back from an overshoot, prepares dense output automatically. The
 must not infer availability solely from the number of requested output points.
 RK853 preparation requires three additional RHS evaluations per prepared step;
 subsequent `evaluate_dense` calls require no RHS evaluations for any solver.
+
+For Kennedy-Carpenter solvers, `call solver%set_midpoint_dense_output(.true.)`
+opts into auxiliary error-controlled substeps whenever dense output is needed,
+including for events. For ODEs and nonsingular mass matrices, two cubic
+Hermite pieces meet at the computed midpoint. For singular mass matrices, a
+quartic uses three auxiliary interior states rather than algebraic stage
+derivatives. This costs additional implicit solves and may change Jacobian
+refreshes and the adaptive trajectory. Reported RHS and Jacobian evaluations
+and stage factorizations include auxiliary work; successful and failed step
+counts refer to the main integration. The configured step limit bounds the
+auxiliary attempts for each main step, and auxiliary steps may be shorter than
+the configured minimum main step. Callback or auxiliary-step failures are
+reported through the usual solver status. Changing the option invalidates any
+prepared interpolant.
+
+The local integration tolerances control the auxiliary steps, **not the
+interpolation error**; neither interpolant guarantees that nonlinear DAE
+constraints hold between computed states. Check dense-output and event accuracy
+for the problem at hand, and reduce the maximum step size when necessary.
 
 The interpolant is invalidated when another step is attempted, a new solve
 starts, `clear_buffer` is called, the explicit preparation setting is set, or

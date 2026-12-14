@@ -56,6 +56,19 @@
                 "CMAKE_BUILD_TYPE": "Release",
                 "BUILD_SHARED_LIBS": "OFF"
             }
+        },
+        {
+            "name": "gfortran-benchmark",
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/build/gfortran-benchmark",
+            "cacheVariables": 
+            {
+                "CMAKE_C_COMPILER": "gcc",
+                "CMAKE_Fortran_COMPILER": "gfortran",
+                "CMAKE_BUILD_TYPE": "Release",
+                "BUILD_SHARED_LIBS": "OFF",
+                "BUILD_DIFFEQ_BENCHMARKS": "ON"
+            }
         }
     ]
 }

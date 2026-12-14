@@ -13,10 +13,11 @@ program dense_solver_benchmark
     real(real64), parameter :: tolerance = 1.0d-7, error_limit = 1.0d-4
     integer :: n, repetitions, stat, i, j, run, output, max_reuse
     integer(int64) :: started, finished, clock_rate
-    real(real64) :: seconds, max_error, jac_error, h, reuse_band
+    real(real64) :: seconds, max_error, error_time, output_error, jac_error, h, reuse_band, coupling_frequency
     real(real64), allocatable :: weights(:,:), amplitudes(:), rates(:), initial(:), solution(:,:), times(:)
     real(real64), allocatable :: jac(:,:), state(:), perturbed(:), f0(:), f1(:)
     character(len=80) :: solver_name, problem, arg
+    logical :: numerical_jacobian
     class(ode_integrator), allocatable :: solver
     type(ode_container) :: model
     type(ode_results) :: results
@@ -31,8 +32,14 @@ program dense_solver_benchmark
         error stop "Usage: dense_solver_benchmark [solver [problem [states [repetitions [reuses [band]]]]]]"
     if (command_argument_count() >= 1) call get_command_argument(1, solver_name)
     if (command_argument_count() >= 2) call get_command_argument(2, problem)
-    if (trim(problem) /= "stiff" .and. trim(problem) /= "nonstiff" .and. trim(problem) /= "transient") &
-        error stop "Problem must be stiff, nonstiff, or transient"
+    select case (trim(problem))
+    case ("stiff", "nonstiff", "transient", "stiff-fd", "strong", "strong-fd")
+    case default
+        error stop "Unknown problem; see the benchmark README"
+    end select
+    numerical_jacobian = trim(problem) == "stiff-fd" .or. trim(problem) == "strong-fd"
+    coupling_frequency = 1.0d0
+    if (trim(problem) == "strong" .or. trim(problem) == "strong-fd") coupling_frequency = 8.0d0
     if (trim(problem) == "transient") then
         times = transient_times
     else
@@ -96,10 +103,18 @@ program dense_solver_benchmark
         allocate(tsitouras_54 :: solver)
     case ("rosenbrock")
         allocate(rosenbrock :: solver)
-    case ("kc4")
+    case ("kc4", "kc4-midpoint")
         allocate(kennedy_carpenter_4 :: solver)
-    case ("kc5")
+        select type (solver)
+        type is (kennedy_carpenter_4)
+            call solver%set_midpoint_dense_output(trim(solver_name) == "kc4-midpoint")
+        end select
+    case ("kc5", "kc5-midpoint")
         allocate(kennedy_carpenter_5 :: solver)
+        select type (solver)
+        type is (kennedy_carpenter_5)
+            call solver%set_midpoint_dense_output(trim(solver_name) == "kc5-midpoint")
+        end select
     case default
         error stop "Unknown solver; see the benchmark README"
     end select
@@ -119,7 +134,7 @@ program dense_solver_benchmark
     end do
     initial = target(0.0d0)
     model%fcn => coupled_rhs
-    model%jacobian => coupled_jacobian
+    if (.not.numerical_jacobian) model%jacobian => coupled_jacobian
     call solver%set_absolute_tolerance(tolerance)
     call solver%set_relative_tolerance(tolerance)
 
@@ -144,6 +159,7 @@ program dense_solver_benchmark
     if (clock_rate <= 0) error stop "Wall clock is unavailable"
     seconds = 0.0d0
     max_error = 0.0d0
+    error_time = 0.0d0
     ! The first solve warms up the runtime and solver workspaces; it is not timed.
     do run = 0, repetitions
         call solver%clear_buffer()
@@ -161,9 +177,16 @@ program dense_solver_benchmark
         if (.not.all(ieee_is_finite(solution))) error stop "Non-finite solution"
         do output = 1, size(times)
             if (abs(solution(output,1) - times(output)) > 1.0d-12) error stop "Unexpected output time"
-            max_error = max(max_error, maxval(abs(solution(output,2:) - target(times(output)))))
+            output_error = maxval(abs(solution(output,2:) - target(times(output))))
+            if (output_error > max_error) then
+                max_error = output_error
+                error_time = times(output)
+            end if
         end do
-        if (max_error > error_limit) error stop "Integration accuracy check failed"
+        if (max_error > error_limit) then
+            print "(A,ES12.4,A,F0.5)", "Maximum solution error: ", max_error, " at t = ", error_time
+            error stop "Integration accuracy check failed"
+        end if
     end do
 
     print "(A,A,A,A)", "Solver: ", trim(solver_name), "; problem: ", trim(problem)
@@ -199,7 +222,8 @@ contains
         exact_derivative = amplitudes*(-2.0d0*sin(2.0d0*t) + 0.75d0*cos(3.0d0*t))
         if (trim(problem) == "transient") &
             exact_derivative = exact_derivative - 0.25d0*amplitudes*rates*exp(-rates*t)
-        dydt = exact_derivative - rates*(y-exact) + matmul(weights, sin(y)-sin(exact))
+        dydt = exact_derivative - rates*(y-exact) + &
+            matmul(weights, sin(coupling_frequency*y)-sin(coupling_frequency*exact))
     end subroutine
 
     subroutine coupled_jacobian(t, y, matrix, args)
@@ -208,7 +232,7 @@ contains
         class(*), intent(in), optional :: args
         integer :: column
         do column = 1, n
-            matrix(:,column) = weights(:,column)*cos(y(column))
+            matrix(:,column) = coupling_frequency*weights(:,column)*cos(coupling_frequency*y(column))
             matrix(column,column) = matrix(column,column) - rates(column)
         end do
     end subroutine
