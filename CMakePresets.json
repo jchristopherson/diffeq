@@ -65,7 +65,7 @@
             {
                 "CMAKE_C_COMPILER": "gcc",
                 "CMAKE_Fortran_COMPILER": "gfortran",
-                "CMAKE_BUILD_TYPE": "Release",
+                "CMAKE_BUILD_TYPE": "RelWithDebInfo",
                 "BUILD_SHARED_LIBS": "OFF",
                 "BUILD_DIFFEQ_BENCHMARKS": "ON"
             }

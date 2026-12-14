@@ -56,7 +56,7 @@ module diffeq_dense_workspace
         real(real64), allocatable :: rhs(:), work(:), condition_work(:)
             !! QR right-hand side, LAPACK work, and condition-estimation work.
         real(real64), allocatable :: residual(:), row_norms(:)
-            !! Scratch for checking LU solutions against the original matrix.
+            !! Residual scratch and cached absolute row sums of the current matrix.
         real(real64), allocatable :: tau(:)
             !! Householder scalars of the retained QR factorization.
         integer, allocatable :: pivots(:), qr_pivots(:), condition_iwork(:)
@@ -103,7 +103,7 @@ subroutine dense_factor(this, matrix, info, qr_only)
         !! Zero on success, -1 for invalid input, or a nonzero LAPACK status.
     logical, intent(in), optional :: qr_only
         !! If true, always use the rank-revealing QR solve for this matrix.
-    integer :: n, j, rank, lwork
+    integer :: n, i, j, rank, lwork
     real(real64) :: anorm, rcond, query(1)
 
     ! A failed attempt must not leave the previous system available to solve.
@@ -177,6 +177,14 @@ subroutine dense_factor(this, matrix, info, qr_only)
     ! LU is accepted only when its estimated reciprocal condition exceeds eps.
     this%use_qr = .not.ieee_is_finite(rcond)
     if (ieee_is_finite(rcond)) this%use_qr = rcond <= epsilon(1.0d0)
+    if (.not.this%use_qr) then
+        this%row_norms = 0.0d0
+        do j = 1, n
+            do i = 1, n
+                this%row_norms(i) = this%row_norms(i) + abs(this%matrix(i,j))
+            end do
+        end do
+    end if
     this%ready = .true.
 end subroutine
 
@@ -224,11 +232,9 @@ subroutine dense_solve(this, b, x, info)
         if (.not.fallback) then
             ! Accumulate by column for contiguous access to the original matrix.
             this%residual = 0.0d0
-            this%row_norms = 0.0d0
             do j = 1, n
                 do i = 1, n
                     this%residual(i) = this%residual(i) + this%matrix(i,j) * x(j)
-                    this%row_norms(i) = this%row_norms(i) + abs(this%matrix(i,j))
                 end do
             end do
             fallback = .not.all(ieee_is_finite(this%residual)) .or. &

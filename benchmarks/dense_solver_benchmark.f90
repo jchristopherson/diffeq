@@ -33,11 +33,12 @@ program dense_solver_benchmark
     if (command_argument_count() >= 1) call get_command_argument(1, solver_name)
     if (command_argument_count() >= 2) call get_command_argument(2, problem)
     select case (trim(problem))
-    case ("stiff", "nonstiff", "transient", "stiff-fd", "strong", "strong-fd")
+    case ("stiff", "nonstiff", "transient", "stiff-fd", "strong", "strong-fd", "linear", "linear-fd")
     case default
         error stop "Unknown problem; see the benchmark README"
     end select
-    numerical_jacobian = trim(problem) == "stiff-fd" .or. trim(problem) == "strong-fd"
+    numerical_jacobian = trim(problem) == "stiff-fd" .or. trim(problem) == "strong-fd" .or. &
+        trim(problem) == "linear-fd"
     coupling_frequency = 1.0d0
     if (trim(problem) == "strong" .or. trim(problem) == "strong-fd") coupling_frequency = 8.0d0
     if (trim(problem) == "transient") then
@@ -222,8 +223,12 @@ contains
         exact_derivative = amplitudes*(-2.0d0*sin(2.0d0*t) + 0.75d0*cos(3.0d0*t))
         if (trim(problem) == "transient") &
             exact_derivative = exact_derivative - 0.25d0*amplitudes*rates*exp(-rates*t)
-        dydt = exact_derivative - rates*(y-exact) + &
-            matmul(weights, sin(coupling_frequency*y)-sin(coupling_frequency*exact))
+        if (trim(problem) == "linear" .or. trim(problem) == "linear-fd") then
+            dydt = exact_derivative - rates*(y-exact) + matmul(weights, y-exact)
+        else
+            dydt = exact_derivative - rates*(y-exact) + &
+                matmul(weights, sin(coupling_frequency*y)-sin(coupling_frequency*exact))
+        end if
     end subroutine
 
     subroutine coupled_jacobian(t, y, matrix, args)
@@ -232,7 +237,11 @@ contains
         class(*), intent(in), optional :: args
         integer :: column
         do column = 1, n
-            matrix(:,column) = coupling_frequency*weights(:,column)*cos(coupling_frequency*y(column))
+            if (trim(problem) == "linear" .or. trim(problem) == "linear-fd") then
+                matrix(:,column) = weights(:,column)
+            else
+                matrix(:,column) = coupling_frequency*weights(:,column)*cos(coupling_frequency*y(column))
+            end if
             matrix(column,column) = matrix(column,column) - rates(column)
         end do
     end subroutine

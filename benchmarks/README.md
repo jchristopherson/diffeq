@@ -6,7 +6,7 @@ generator on Windows:
 
 ```powershell
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_DIFFEQ_BENCHMARKS=ON
-cmake --build build --config Release --target sparse_bdf_benchmark parallel_jacobian_benchmark dense_solver_benchmark
+cmake --build build --config Release --target sparse_bdf_benchmark parallel_jacobian_benchmark dense_solver_benchmark rosenbrock_order_benchmark
 ```
 
 ## Dense solver benchmark and profiling
@@ -28,6 +28,9 @@ The coupling frequency `q` is 8 for `strong` and `strong-fd`, and 1 for the
 other problems. `stiff-fd` and `strong-fd` omit the analytical Jacobian
 callback so the solver uses its finite-difference Jacobian. The standalone
 analytical-Jacobian check still runs for every problem.
+For `linear` and `linear-fd`, replace the nonlinear coupling by `W(y-z)`;
+the resulting Jacobian is constant, although the forcing depends on time.
+`linear-fd` uses finite differences instead of the analytical Jacobian.
 For `transient`, add `0.25*a_i*exp(-D_ii*t)` to `z_i`, including its
 derivative in the forcing. The initial state is `z(0)` and the exact solution
 is `z(t)`. The program checks the Jacobian against finite differences away
@@ -41,7 +44,7 @@ accuracy failure produces a nonzero exit.
 
 Arguments are `[solver [problem [states [repetitions [reuses [band]]]]]]`,
 where `problem` is `stiff`, `nonstiff`, `transient`, `stiff-fd`, `strong`,
-or `strong-fd`. Defaults are
+`strong-fd`, `linear`, or `linear-fd`. Defaults are
 `bdf-modified stiff 64 5`; state count is 4--512 and repetitions must be
 positive. The optional nonnegative reuse limit and finite nonnegative relative
 step-size reuse band apply only to BDF. They default to the solver settings,
@@ -67,6 +70,9 @@ $env:OPENBLAS_NUM_THREADS = "1"
 .\build\benchmarks\dense_solver_benchmark.exe kc4 strong 128 5
 .\build\benchmarks\dense_solver_benchmark.exe kc4 strong-fd 128 5
 .\build\benchmarks\dense_solver_benchmark.exe kc5-midpoint transient 128 3
+.\build\benchmarks\dense_solver_benchmark.exe rosenbrock linear 128 3
+.\build\benchmarks\dense_solver_benchmark.exe rosenbrock linear-fd 128 3
+.\build\benchmarks\rosenbrock_order_benchmark.exe
 foreach ($solver in "adams", "bdf-full", "bdf-modified", "bdf-quasi",
     "rk23", "rk45", "rk853", "tsit54", "rosenbrock", "kc4", "kc5") {
     .\build\benchmarks\dense_solver_benchmark.exe $solver stiff 64 10
@@ -99,8 +105,9 @@ One optimized GNU Fortran 15.2 Windows build with Intel MKL and a local LINALG
 checkout was run with one OpenMP and one MKL thread. Each entry is the median
 of three process runs, each the mean of five timed 64-state solves, in
 milliseconds; these are exploratory measurements, not stable rankings or
-function-level profiles. The BDF rows were rerun after the dense BDF changes;
-the other rows retain the earlier measurements.
+function-level profiles. The BDF rows were rerun after the dense BDF changes
+and the Rosenbrock row after row-sum caching; the other rows retain earlier
+measurements.
 Maximum checked errors ranged from 1.2e-9 to 6.93e-5.
 
 | Solver | Nonstiff ms | Stiff ms | Stiff RHS / Jacobians / factorizations |
@@ -113,7 +120,7 @@ Maximum checked errors ranged from 1.2e-9 to 6.93e-5.
 | RK45 | 0.715 | 4.231 | 1267 / 0 / 0 |
 | RK853 | 1.497 | 17.945 | 5866 / 0 / 0 |
 | Tsitouras 54 | 0.731 | 3.758 | 1240 / 0 / 0 |
-| Rosenbrock | 10.020 | 24.640 | 1730 / 247 / 247 |
+| Rosenbrock | 9.696 | 24.309 | 1730 / 247 / 247 |
 | Kennedy--Carpenter 4 | 5.778 | 10.500 | 825 / 1 / 75 |
 | Kennedy--Carpenter 5 | 3.848 | 8.512 | 705 / 1 / 46 |
 
@@ -196,21 +203,83 @@ but a different accumulation order may change rounding. These measurements do
 not establish equivalent behavior or speedups for every matrix, problem,
 compiler, or BLAS library.
 
-**Further investigation:**
+#### Follow-up: residual work and reuse
 
-- A per-matrix cached infinity norm might avoid recalculating row sums for
-  all six stages. Preserve finite checks, the residual threshold, factor
-  invalidation and QR fallback; test extreme scales, singular and nearly
-  singular matrices, and all consumers of the shared workspace.
-- After that, measure factorization and condition estimation. Reusing an old
-  Jacobian or factorization is a higher-risk algorithmic change: the
-  Rosenbrock iteration matrix also changes with step size, and order,
-  stability, error control, and DAE behavior must be validated. Do not remove
-  the condition estimate or residual check merely to save time.
-- For rejected steps, examine whether the time derivative, evaluated at the
-  unchanged starting state, can be safely reused. The measured problem had no
-  rejected steps, so it provides no estimate of the benefit. The extra work
-  for state-dependent mass matrices was also not measured.
+A new instrumented baseline after the earlier residual-check change used the
+same hardware and toolchain with an optimized static build, one OpenMP and MKL
+thread, and dynamic teams disabled. Explicit `system_clock` intervals add
+overhead and are inclusive, not sampling-profile measurements. For the stiff
+128-state problem, mean time over five solves was 92.831 ms: matrix
+preparation took 46.857 ms (including 20.533 ms LU and 7.248 ms condition
+estimation), and stage solves took 28.593 ms (including 20.863 ms residual
+checks). RHS callbacks took 17.819 ms and analytical Jacobians 2.348 ms.
+There were 247 accepted steps, no rejections, 247 factorizations, 1,482 stage
+solves, and no QR fallback. At 256 states, mean time was 333.991 ms, including
+96.128 ms LU and 81.783 ms residual checks.
+
+Two isolated prototypes retained the condition estimate, residual bound,
+finite checks and QR fallback: cache each matrix's absolute row sums once per
+factorization, and then additionally use BLAS `DGEMV` for the residual
+matrix-vector product. The table shows medians of three interleaved process
+runs, each the mean of two timed solves, in milliseconds. The isolated
+prototypes were not retained; the library now implements row-sum caching,
+but not the `DGEMV` change. The "Current" column is the pre-caching baseline.
+
+| Problem | States | Current | Cached row sums | Cached + DGEMV |
+|---|---:|---:|---:|---:|
+| Stiff | 32 | 10.07 | 9.43 | 9.00 |
+| Stiff | 64 | 24.91 | 22.88 | 22.37 |
+| Stiff | 128 | 82.24 | 77.04 | 70.41 |
+| Stiff | 256 | 339.22 | 292.24 | 263.32 |
+| Stiff | 512 | 1588.72 | 1523.55 | 1404.54 |
+| Nonstiff | 128 | 33.17 | 32.02 | 28.81 |
+| Transient | 128 | 94.67 | 86.75 | 80.15 |
+| Strong, finite-difference Jacobian | 64 | 76.83 | 75.15 | 71.90 |
+
+Printed step, callback and factorization counts and maximum errors matched
+across variants. Both passed the core, dense-output, event, and callback-status
+test executables, but the existing core tests printed floating-point exception
+flags. This is not exhaustive extreme-value or cross-BLAS validation. Cached
+row sums are replaced whenever a new LU factorization is accepted. `DGEMV`
+can change rounding and therefore fallback decisions. The workspace is also
+shared by BDF and Kennedy--Carpenter.
+
+An additional experimental variant retained a just-accepted step size when
+the controller proposed an increase of at most 10%, and reused factors only
+when the newly formed matrix matched the previous matrix exactly. It used the
+cached + DGEMV prototype above; this changes the adaptive trajectory and is not
+a library option. Three interleaved process runs, each the mean of three
+solves, gave:
+
+| Problem | States | Cached + DGEMV ms | Exact-factor experiment ms | Factorizations before / after |
+|---|---:|---:|---:|---:|
+| Linear, analytical Jacobian | 128 | 66.15 | 54.52 | 247 / 160 |
+| Linear, analytical Jacobian | 256 | 259.19 | 199.55 | 247 / 152 |
+| Linear, finite-difference Jacobian | 128 | 304.79 | 316.05 | 247 / 249 |
+| Stiff, changing Jacobian | 128 | 69.28 | 71.15 | 247 / 249 |
+
+Maximum checked errors stayed below 1e-4. Finite-difference rounding prevented
+exact matches in this run. This optimization is workload-dependent, adds
+comparison work, and needs reverse integration, rejection, mass-matrix,
+event, and convergence testing before any opt-in implementation.
+
+By contrast, an ODE-only experiment that refreshed the Jacobian every five
+accepted steps (and on a failed retry) showed substantial order loss despite
+refactoring for the actual step size. For `y' = y^2`, `y(0)=1`, fixed steps
+to `t=0.5`, errors for 40, 80 and 160 steps were `1.504e-9`, `9.837e-11`,
+and `6.281e-12` with the current method, versus `7.891e-5`, `1.977e-5`,
+and `4.959e-6` with the frozen Jacobian. The observed orders approach four
+and two, respectively. On the adaptive strong 64-state case, freezing also
+increased accepted/rejected steps from 248/0 to 1,042/357. A passing global
+error check alone does not establish order or stiff/DAE reliability; stale
+Jacobians or mismatched factors should not be adopted for this method without
+appropriate method order conditions and broader validation.
+
+[rosenbrock_order_benchmark.f90](rosenbrock_order_benchmark.f90) reproduces
+the current method's fixed-step convergence check at 20, 40 and 80 steps; it
+fails if the last two observed refinement orders fall below 3.3. Rejected-step
+time-derivative reuse and state-dependent mass-matrix costs remain unmeasured.
+Do not remove the condition estimate or residual check merely to save time.
 
 ### Dense BDF performance investigation
 

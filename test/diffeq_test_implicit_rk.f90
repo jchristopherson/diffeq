@@ -44,13 +44,15 @@ contains
 ! ------------------------------------------------------------------------------
 function test_dense_solver_workspace() result(rst)
     !! Check LU, rank-revealing fallback, resizing, and failed factorization.
-    use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
+    use, intrinsic :: ieee_arithmetic, only : ieee_is_finite, ieee_get_flag, &
+        ieee_set_flag, ieee_support_flag, ieee_overflow
     logical :: rst
     type(dense_solver_workspace) :: workspace
     real(real64) :: matrix(2,2), invalid(2,3), rhs(2), result(2)
     real(real64) :: matrix3(3,3), rhs3(3), result3(3)
     real(real64) :: matrix4(4,4), rhs4(4), result4(4), expected4(4), scale, large, small
     integer :: info, k
+    logical :: overflowed
 
     rst = .true.
     matrix = reshape([2.0d0, 0.0d0, 0.0d0, 3.0d0], [2,2])
@@ -111,6 +113,27 @@ function test_dense_solver_workspace() result(rst)
         rhs4 = 0.0d0
         call workspace%solve(rhs4, result4, info)
         rst = rst .and. info == 0 .and. all(abs(result4) < 1.0d-12)
+    end do
+
+    ! A new factorization must replace row sums from the previous matrix.
+    matrix = 0.0d0
+    matrix(1,1) = 1.0d200
+    matrix(2,2) = 1.0d200
+    call workspace%factor(matrix, info)
+    rst = rst .and. info == 0
+    matrix(1,1) = 1.0d-200
+    matrix(2,2) = 1.0d-200
+    call workspace%factor(matrix, info)
+    rst = rst .and. info == 0
+    do k = 1, 2
+        rhs = [real(k,real64), -1.0d0]
+        if (ieee_support_flag(ieee_overflow)) call ieee_set_flag(ieee_overflow, .false.)
+        call workspace%solve(rhs, result, info)
+        if (ieee_support_flag(ieee_overflow)) then
+            call ieee_get_flag(ieee_overflow, overflowed)
+            rst = rst .and. .not.overflowed
+        end if
+        rst = rst .and. info == 0 .and. all(abs(result * 1.0d-200 - rhs) < 1.0d-12)
     end do
 
     large = 0.6d0 * huge(1.0d0)
