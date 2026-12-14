@@ -6,7 +6,7 @@ generator on Windows:
 
 ```powershell
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_DIFFEQ_BENCHMARKS=ON
-cmake --build build --config Release --target sparse_bdf_benchmark parallel_jacobian_benchmark dense_solver_benchmark rosenbrock_order_benchmark
+cmake --build build --config Release --target sparse_bdf_benchmark sparse_rosenbrock_benchmark parallel_jacobian_benchmark dense_solver_benchmark rosenbrock_order_benchmark
 ```
 
 ## Dense solver benchmark and profiling
@@ -525,6 +525,77 @@ factorizations need not mean a faster solve: an older iteration matrix can
 increase corrector work. The reported factorization count is not a timing
 breakdown; use a profiler to separate ILUT construction from GMRES and other
 solver costs.
+
+## Sparse Rosenbrock comparison
+
+[sparse_rosenbrock_benchmark.f90](sparse_rosenbrock_benchmark.f90) uses the
+same heat equation, grid range, output times, tolerances, analytical CSR
+Jacobian, exact discrete solution, and error limit as the sparse BDF benchmark.
+It reports the same solve statistics, making the two paths directly
+comparable. The default grid is 80-by-80. Its arguments are
+`[grid [drop [gmres_tol [reuse_ilu]]]]`; the latter three default to
+Rosenbrock's settings, and `reuse_ilu` defaults to `0`. Run both programs
+repeatedly with the same Release build and single-thread environment; compare
+medians, errors, and work counts rather than relying on one timing.
+
+```powershell
+cmake --build build --config Release --target sparse_bdf_benchmark sparse_rosenbrock_benchmark
+$env:OMP_NUM_THREADS = "1"
+$env:MKL_NUM_THREADS = "1"
+.\build\benchmarks\sparse_bdf_benchmark.exe 80
+.\build\benchmarks\sparse_rosenbrock_benchmark.exe 80
+.\build\benchmarks\sparse_bdf_benchmark.exe 80 20 0.3 262144 0.01 0.0001 1
+.\build\benchmarks\sparse_rosenbrock_benchmark.exe 80 0.01 0.0001 1
+```
+
+The final pair applies the same ILUT drop tolerance, GMRES tolerance, and
+matrix-change ILUT reuse to each solver; sparse BDF's adaptive GMRES option is
+left disabled. This linear diffusion problem compares solver paths but does
+not predict relative performance for nonlinear systems or DAEs. Factorization
+counts do not expose GMRES iterations or time within callbacks; use a sampling
+profiler to locate the dominant costs before changing implementation.
+
+An exploratory 160-by-160 comparison used GNU Fortran 16.1.0, LINALG 4.0.4,
+Release `-O3`, an Intel Core i7-10850H, and one OpenMP thread. Each time is the
+median of three independent process runs. The tuned cases use ILUT drop
+tolerance `0.01` and GMRES tolerance `1e-4`; adaptive GMRES is disabled.
+
+| Solver | Configuration | Median seconds | Jacobians / ILUT factorizations | Maximum error |
+|---|---|---:|---:|---:|
+| BDF | Defaults | 2.798 | 16 / 16 | 2.104e-6 |
+| BDF | Tuned, no ILUT reuse | 1.552 | 16 / 16 | 2.104e-6 |
+| BDF | Tuned, ILUT reuse | 1.128 | 16 / 2 | 2.104e-6 |
+| Rosenbrock | Defaults | 3.573 | 29 / 29 | 6.105e-7 |
+| Rosenbrock | Tuned, no ILUT reuse | 2.346 | 39 / 39 | 1.218e-6 |
+| Rosenbrock | Tuned, ILUT reuse | 1.172 | 33 / 2 | 1.006e-6 |
+
+Both tuned-and-reused runs were within the benchmark error limit of `2e-4`.
+Relative to the tuned cases without reuse, ILUT reuse reduced median time by
+27% for BDF and 50% for Rosenbrock. At this size the tuned-and-reused times
+were close; BDF took about 4% less time, which should not be treated as a
+general ranking. Reuse changes GMRES convergence and thus can also change the
+step sequence; compare accuracy and work counts along with wall time.
+
+Potential follow-up optimizations suggested by the implementation and counts:
+
+- The Rosenbrock path assembles `A` by constructing a diagonal CSR matrix and
+  subtracting the Jacobian on each step. It then rebuilds the owned CSR
+  operator when preparing the matrix, even if only values changed. Reusing the
+  CSR pattern and updating values in place could avoid allocations and copies
+  when the callback preserves its sparsity structure; see
+  [diffeq_rosenbrock.f90](../src/singlestep/implicit/diffeq_rosenbrock.f90)
+  and [diffeq_sparse_workspace.f90](../src/diffeq_sparse_workspace.f90).
+- Rosenbrock performs six GMRES stage solves per attempted step. The sparse
+  workspace delegates each solve to GMRES, whose Krylov basis and scratch are
+  allocated per call. Reusable GMRES work arrays could reduce allocation
+  traffic, particularly for large systems and tight tolerances.
+- This constant-Jacobian workload used 29--39 Rosenbrock Jacobian evaluations
+  versus 16 for BDF. A safe, opt-in constant-Jacobian contract could avoid
+  repeated callback work for such models; automatic reuse for general
+  state-dependent Jacobians would need safeguards and accuracy checks.
+
+These are candidates rather than profiled hotspots; sampling profiles and
+measurements on non-constant Jacobians are needed before prioritizing them.
 
 ### Opt-in implementation measurements
 
