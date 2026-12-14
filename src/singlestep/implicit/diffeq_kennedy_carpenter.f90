@@ -356,7 +356,7 @@ subroutine kc_prepare_midpoint(this, sys, x, xn, y, f, args, err)
     type(ode_callback_error), intent(out) :: err
     real(real64) :: t, h, remaining, ei, targets(3)
     real(real64) :: state(size(y)), rhs(size(y)), trial(size(y)), derivative(size(y)), error(size(y))
-    real(real64) :: stages(size(y), this%get_stage_count())
+    real(real64), allocatable :: stages(:,:)
     integer :: attempt, index, ntargets
     logical :: refreshBefore
 
@@ -388,6 +388,7 @@ subroutine kc_prepare_midpoint(this, sys, x, xn, y, f, args, err)
     h = targets(index) - x
     state = y
     rhs = f
+    allocate(stages(size(y), this%get_stage_count()))
     refreshBefore = this%m_refreshJac
     do attempt = 1, this%get_step_limit()
         remaining = targets(index) - t
