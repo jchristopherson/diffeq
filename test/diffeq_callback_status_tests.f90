@@ -26,16 +26,19 @@ end module
 
 program diffeq_callback_status_tests
     !! Status propagation through callback wrappers, integration, and GGL.
+    use, intrinsic :: ieee_arithmetic, only : ieee_value, ieee_quiet_nan
     use diffeq
     use diffeq_errors, only : DIFFEQ_ARRAY_SIZE_ERROR, DIFFEQ_MATRIX_SIZE_ERROR, &
-        DIFFEQ_INVALID_OPERATION_ERROR, DIFFEQ_STEP_SIZE_TOO_SMALL_ERROR, DIFFEQ_ITERATION_COUNT_EXCEEDED_ERROR
+        DIFFEQ_INVALID_OPERATION_ERROR, DIFFEQ_STEP_SIZE_TOO_SMALL_ERROR, &
+        DIFFEQ_ITERATION_COUNT_EXCEEDED_ERROR, DIFFEQ_SINGULAR_MATRIX_ERROR, &
+        DIFFEQ_INVALID_INPUT_ERROR
     use controlled_multistep_tests, only : controlled_adams
     use linalg, only : csr_matrix, diag_to_csr
     use autodiff, only : dual
     implicit none
     class(ode_integrator), allocatable :: solver
     type(ode_container) :: model
-    type(ggl_container) :: ggl
+    type(ggl_container) :: ggl, ggl2
     type(controlled_adams) :: controlled
     type(ode_container) :: controlled_model
     type(ode_callback_error) :: status
@@ -43,6 +46,7 @@ program diffeq_callback_status_tests
     type(csr_matrix) :: sparse
     real(real64) :: matrix(1,1), augmented_mass(4,4), augmented_jac(4,4), state(4), saved(4), rhs(4)
     real(real64) :: time_derivative(1), next_step, previous_error
+    real(real64) :: state2(6), saved2(6)
     real(real64), allocatable :: solution(:,:)
     integer :: method, mode, failure, threads, rhs_calls = 0
     logical :: valid
@@ -290,6 +294,88 @@ program diffeq_callback_status_tests
     call check_status(status, 106, "GGL sparse-to-dense mass failure")
     call ggl%compute_sparse_mass_matrix(0.0d0, state, sparse, args=mode, err=status)
     call check_status(status, 106, "GGL sparse augmented mass failure")
+
+    nullify(ggl%sparse_mass_matrix_aware)
+    ggl%mass_matrix_aware => aware_mass
+    mode = 18
+    call ggl%compute_rhs(0.0d0, state, rhs, err=status, args=mode)
+    call require(status%error_flag == DIFFEQ_SINGULAR_MATRIX_ERROR .and. &
+        .not.status%recoverable_error, "GGL dense singular mass status")
+    saved = state
+    call ggl%initialize_multipliers(0.0d0, state, args=mode, err=status)
+    call require(status%error_flag == DIFFEQ_SINGULAR_MATRIX_ERROR .and. &
+        all(state == saved), "GGL dense singular initialization status")
+    allocate(bdf :: solver)
+    call solver%solve(ggl, [0.0d0, 0.1d0], state, err=status, args=mode)
+    call require(status%error_flag == DIFFEQ_SINGULAR_MATRIX_ERROR .and. &
+        .not.solver%get_integration_successful(), "GGL BDF singular mass")
+    deallocate(solver)
+    mode = 24
+    call ggl%compute_rhs(0.0d0, state, rhs, err=status, args=mode)
+    call require(status%error_flag == DIFFEQ_INVALID_INPUT_ERROR, &
+        "GGL nonfinite dense RHS mass")
+    call ggl%compute_mass_matrix(0.0d0, state, augmented_mass, &
+        args=mode, err=status)
+    call require(status%error_flag == DIFFEQ_INVALID_INPUT_ERROR, &
+        "GGL nonfinite dense mass")
+    call ggl%compute_sparse_mass_matrix(0.0d0, state, sparse, &
+        args=mode, err=status)
+    call require(status%error_flag == DIFFEQ_INVALID_INPUT_ERROR, &
+        "GGL nonfinite dense-to-sparse mass")
+    mode = 0
+    call ggl%compute_rhs(0.0d0, state, rhs, err=status, args=mode)
+    call require(status%error_flag == 0, "GGL dense workspace after failure")
+
+    mode = 21
+    saved = state
+    call ggl%initialize_multipliers(0.0d0, state, args=mode, err=status)
+    call require(status%error_flag == DIFFEQ_SINGULAR_MATRIX_ERROR .and. &
+        all(state == saved), "GGL singular constraint Gram matrix")
+    call ggl2%initialize(2, 1)
+    ggl2%fcn_aware => aware_force
+    ggl2%constraints_aware => aware_constraints
+    ggl2%constraint_jacobian_aware => aware_gradient
+    ggl2%constraint_curvature_aware => aware_curvature
+    ggl2%mass_matrix_aware => aware_mass
+    state2 = [1.0d0, 0.0d0, 0.0d0, 0.0d0, 0.0d0, 0.0d0]
+    saved2 = state2
+    mode = 22
+    call ggl2%initialize_multipliers(0.0d0, state2, args=mode, err=status)
+    call require(status%error_flag == DIFFEQ_SINGULAR_MATRIX_ERROR .and. &
+        all(state2 == saved2), "GGL singular mass-weighted constraint matrix")
+
+    nullify(ggl%mass_matrix_aware)
+    ggl%sparse_mass_matrix_aware => aware_sparse_mass
+    mode = 20
+    call ggl%compute_rhs(0.0d0, state, rhs, err=status, args=mode)
+    call require(status%error_flag == DIFFEQ_SINGULAR_MATRIX_ERROR, &
+        "GGL sparse singular mass status")
+    saved = state
+    call ggl%initialize_multipliers(0.0d0, state, args=mode, err=status)
+    call require(status%error_flag == DIFFEQ_SINGULAR_MATRIX_ERROR .and. &
+        all(state == saved), "GGL sparse singular initialization status")
+    do mode = 19, 23, 4
+        call ggl%compute_rhs(0.0d0, state, rhs, err=status, args=mode)
+        if (mode == 19) then
+            failure = DIFFEQ_MATRIX_SIZE_ERROR
+        else
+            failure = DIFFEQ_INVALID_INPUT_ERROR
+        end if
+        call require(status%error_flag == failure, "GGL bad sparse RHS mass")
+        call ggl%compute_mass_matrix(0.0d0, state, augmented_mass, &
+            args=mode, err=status)
+        call require(status%error_flag == failure, "GGL bad sparse dense mass")
+        call ggl%compute_sparse_mass_matrix(0.0d0, state, sparse, &
+            args=mode, err=status)
+        call require(status%error_flag == failure, "GGL bad sparse mass")
+    end do
+    mode = 0
+    valid = ggl%validate_initial_conditions(0.0d0, state, -1.0d0, &
+        args=mode, err=status)
+    call require(.not.valid .and. status%error_flag == &
+        DIFFEQ_INVALID_INPUT_ERROR, "GGL invalid consistency tolerance")
+    call ggl%compute_rhs(0.0d0, state, rhs, err=status, args=mode)
+    call require(status%error_flag == 0, "GGL status resets after failures")
     print *, "Callback status tests passed."
 
 contains
@@ -413,6 +499,13 @@ contains
             return
         end if
         mass = 1.0d0
+        if (selected(args) == 18) mass = 0.0d0
+        if (selected(args) == 22) then
+            mass = 0.0d0
+            mass(1,1) = 1.0d0
+            mass(2,2) = -1.0d0
+        end if
+        if (selected(args) == 24) mass = ieee_value(0.0d0, ieee_quiet_nan)
     end subroutine
 
     subroutine legacy_mass(x, y, mass, args)
@@ -444,6 +537,9 @@ contains
             return
         end if
         mass = diag_to_csr([1.0d0])
+        if (selected(args) == 19) mass = diag_to_csr([1.0d0, 1.0d0])
+        if (selected(args) == 20) mass = diag_to_csr([0.0d0])
+        if (selected(args) == 23) mass%row_indices(1) = 2
     end subroutine
 
     subroutine aware_force(x, y, f, err, args)
@@ -471,7 +567,7 @@ contains
             err = ode_callback_error(117, .true.)
             return
         end if
-        g = q
+        g = q(1)
     end subroutine
 
     subroutine aware_gradient(x, q, gradient, err, args)
@@ -484,6 +580,7 @@ contains
             return
         end if
         gradient = 1.0d0
+        if (selected(args) == 21) gradient = 0.0d0
     end subroutine
 
     subroutine aware_curvature(x, q, direction, v, curvature, err, args)
