@@ -1338,9 +1338,9 @@ end subroutine
 ! ------------------------------------------------------------------------------
 function test_bdf_singular_mass_matrix() result(rst)
     ! Tests an index-1 DAE.  The Cartesian pendulum carries a mass matrix whose
-    ! final row is identically zero, so the corresponding equation is an
-    ! algebraic constraint rather than a differential one.  A correct solution
-    ! keeps the bob on the circle of radius L.
+    ! final row is identically zero, so the corresponding equation enforces
+    ! the twice-differentiated radius constraint.  A correct solution keeps
+    ! the bob on the circle of radius L.
 
     ! Arguments
     logical :: rst
@@ -1366,6 +1366,8 @@ function test_bdf_singular_mass_matrix() result(rst)
     call mdl%set_is_mass_matrix_dependent(.false.)
     call integrator%set_absolute_tolerance(1.0d-9)
     call integrator%set_relative_tolerance(1.0d-9)
+    ! Keep nonlinear error below the integration error to limit constraint drift.
+    call integrator%set_newton_tolerance(1.0d-12)
 
     do scheme = DIFFEQ_FULL_NEWTON_SOLVE, DIFFEQ_MODIFIED_NEWTON_SOLVE
         call integrator%set_linear_solver_scheme(scheme)
