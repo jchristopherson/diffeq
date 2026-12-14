@@ -464,10 +464,10 @@ function test_sparse_solver_workspace() result(rst)
     rhs3 = [6.0d0, 14.0d0, 20.0d0]
     do i = 1, 3
         call work%factor(matrix, flag)
-        rst = rst .and. flag == LA_NO_ERROR
+        call check(flag == LA_NO_ERROR, "repeated factor")
         call work%solve(matrix, rhs3, x3, flag)
-        rst = rst .and. flag == LA_NO_ERROR
-        rst = rst .and. maxval(abs(x3 - [1.0d0, 2.0d0, 3.0d0])) < 1.0d-10
+        call check(flag == LA_NO_ERROR, "repeated solve status")
+        call check(maxval(abs(x3 - [1.0d0, 2.0d0, 3.0d0])) < 1.0d-10, "repeated solve solution")
     end do
     !$omp parallel do default(shared) private(i) num_threads(4)
     do i = 1, 8
@@ -475,79 +475,80 @@ function test_sparse_solver_workspace() result(rst)
     end do
     !$omp end parallel do
     do i = 1, 8
-        rst = rst .and. concurrent_flags(i) == LA_NO_ERROR
-        rst = rst .and. concurrent_work(i) > 0
-        rst = rst .and. maxval(abs(concurrent_x(:,i) - real(i,real64)*[1.0d0,2.0d0,3.0d0])) < 1.0d-9
+        call check(concurrent_flags(i) == LA_NO_ERROR, "concurrent solve status")
+        call check(concurrent_work(i) > 0, "concurrent solve work")
+        call check(maxval(abs(concurrent_x(:,i) - real(i,real64)*[1.0d0,2.0d0,3.0d0])) < 1.0d-9, &
+            "concurrent solve solution")
     end do
     matrix = diag_to_csr([1.0d0, 1.0d0, 1.0d0])
     call work%factor(matrix, flag)
-    rst = rst .and. flag == LA_NO_ERROR
+    call check(flag == LA_NO_ERROR, "tolerance test factor")
     matrix = diag_to_csr([1.0d0, 2.0d0, 3.0d0])
     call work%prepare_matrix(matrix, flag)
-    rst = rst .and. flag == LA_NO_ERROR
+    call check(flag == LA_NO_ERROR, "tolerance test prepare")
     rhs3 = 1.0d0
     call work%solve_prepared(rhs3, x3, flag, loose_work, 0.5d0)
-    rst = rst .and. flag == LA_NO_ERROR .and. loose_work > 0
-    rst = rst .and. norm2(rhs3 - [1.0d0, 2.0d0, 3.0d0]*x3) <= 0.5d0*norm2(rhs3)
+    call check(flag == LA_NO_ERROR .and. loose_work > 0, "loose tolerance status and work")
+    call check(norm2(rhs3 - [1.0d0, 2.0d0, 3.0d0]*x3) <= 0.5d0*norm2(rhs3), "loose tolerance residual")
     call work%solve_prepared(rhs3, x3, flag, tight_work)
-    rst = rst .and. flag == LA_NO_ERROR .and. tight_work > loose_work
+    call check(flag == LA_NO_ERROR .and. tight_work > loose_work, "tight tolerance status and work")
     call work%solve_prepared(rhs3, x3, flag, loose_work, 0.0d0)
-    rst = rst .and. flag == LA_INVALID_INPUT_ERROR .and. loose_work == 0
+    call check(flag == LA_INVALID_INPUT_ERROR .and. loose_work == 0, "zero tolerance")
     call work%solve_prepared(rhs3, x3, flag, loose_work, ieee_value(0.0d0, ieee_quiet_nan))
-    rst = rst .and. flag == LA_INVALID_INPUT_ERROR .and. loose_work == 0
+    call check(flag == LA_INVALID_INPUT_ERROR .and. loose_work == 0, "NaN tolerance")
     rhs3 = 0.0d0
     call work%solve(matrix, rhs3, x3, flag)
-    rst = rst .and. flag == LA_NO_ERROR .and. all(x3 == 0.0d0)
+    call check(flag == LA_NO_ERROR .and. all(x3 == 0.0d0), "zero right-hand side")
     matrix = diag_to_csr([2.0d0, 4.0d0])
     rhs2 = [4.0d0, 12.0d0]
     call work%factor(matrix, flag)
-    rst = rst .and. flag == LA_NO_ERROR
+    call check(flag == LA_NO_ERROR, "resized factor")
     call work%solve(matrix, rhs2, x2, flag)
-    rst = rst .and. flag == LA_NO_ERROR
-    rst = rst .and. maxval(abs(x2 - [2.0d0, 3.0d0])) < 1.0d-10
+    call check(flag == LA_NO_ERROR, "resized solve status")
+    call check(maxval(abs(x2 - [2.0d0, 3.0d0])) < 1.0d-10, "resized solve solution")
     matrix = diag_to_csr([4.0d0, 8.0d0])
     rhs2 = [8.0d0, 24.0d0]
     call work%prepare_matrix(matrix, flag)
-    rst = rst .and. flag == LA_NO_ERROR
+    call check(flag == LA_NO_ERROR, "updated matrix prepare")
     call work%solve_prepared(rhs2, x2, flag)
-    rst = rst .and. flag == LA_NO_ERROR
-    rst = rst .and. maxval(abs(x2 - [2.0d0, 3.0d0])) < 1.0d-10
+    call check(flag == LA_NO_ERROR, "updated prepared solve status")
+    call check(maxval(abs(x2 - [2.0d0, 3.0d0])) < 1.0d-10, "updated prepared solve solution")
     matrix = diag_to_csr([8.0d0, 2.0d0])
     rhs2 = [16.0d0, 6.0d0]
     call work%solve(matrix, rhs2, x2, flag)
-    rst = rst .and. flag == LA_NO_ERROR
-    rst = rst .and. maxval(abs(x2 - [2.0d0, 3.0d0])) < 1.0d-10
+    call check(flag == LA_NO_ERROR, "changed matrix solve status")
+    call check(maxval(abs(x2 - [2.0d0, 3.0d0])) < 1.0d-10, "changed matrix solve solution")
     call work%solve(matrix, rhs2, x2, flag)
-    rst = rst .and. flag == LA_NO_ERROR
-    rst = rst .and. maxval(abs(x2 - [2.0d0, 3.0d0])) < 1.0d-10
+    call check(flag == LA_NO_ERROR, "cached matrix solve status")
+    call check(maxval(abs(x2 - [2.0d0, 3.0d0])) < 1.0d-10, "cached matrix solve solution")
     matrix%values = [4.0d0, 2.0d0]
     rhs2 = [8.0d0, 6.0d0]
     call work%solve(matrix, rhs2, x2, flag)
-    rst = rst .and. flag == LA_NO_ERROR
-    rst = rst .and. maxval(abs(x2 - [2.0d0, 3.0d0])) < 1.0d-10
+    call check(flag == LA_NO_ERROR, "mutated values solve status")
+    call check(maxval(abs(x2 - [2.0d0, 3.0d0])) < 1.0d-10, "mutated values solve solution")
     matrix = create_csr_matrix(2, 2, [1,1,2], [1,2,2], [4.0d0, 1.0d0, 2.0d0])
     rhs2 = [11.0d0, 6.0d0]
     call work%solve(matrix, rhs2, x2, flag)
-    rst = rst .and. flag == LA_NO_ERROR
-    rst = rst .and. maxval(abs(x2 - [2.0d0, 3.0d0])) < 1.0d-10
+    call check(flag == LA_NO_ERROR, "changed sparsity solve status")
+    call check(maxval(abs(x2 - [2.0d0, 3.0d0])) < 1.0d-10, "changed sparsity solve solution")
     matrix%column_indices(1) = 3
     call work%solve(matrix, rhs2, x2, flag)
-    rst = rst .and. flag == LA_MATRIX_FORMAT_ERROR
+    call check(flag == LA_MATRIX_FORMAT_ERROR, "invalid column")
     call work%solve_prepared(rhs2, x2, flag)
-    rst = rst .and. flag == LA_NOT_INITIALIZED_ERROR
+    call check(flag == LA_NOT_INITIALIZED_ERROR, "invalid column invalidates operator")
     matrix = diag_to_csr([0.0d0, 2.0d0])
     call work%prepare_matrix(matrix, flag)
-    rst = rst .and. flag == LA_NO_ERROR
+    call check(flag == LA_NO_ERROR, "singular operator prepare")
     rhs2 = [1.0d0, 2.0d0]
     call work%solve_prepared(rhs2, x2, flag)
-    rst = rst .and. flag == LA_CONVERGENCE_ERROR
+    call check(flag == LA_CONVERGENCE_ERROR, "singular operator solve")
     matrix = diag_to_csr([4.0d0, 2.0d0])
     call work%prepare_matrix(matrix, flag)
-    rst = rst .and. flag == LA_NO_ERROR
+    call check(flag == LA_NO_ERROR, "recovery prepare")
     rhs2 = [8.0d0, 6.0d0]
     call work%solve_prepared(rhs2, x2, flag)
-    rst = rst .and. flag == LA_NO_ERROR
-    rst = rst .and. maxval(abs(x2 - [2.0d0, 3.0d0])) < 1.0d-10
+    call check(flag == LA_NO_ERROR, "recovery solve status")
+    call check(maxval(abs(x2 - [2.0d0, 3.0d0])) < 1.0d-10, "recovery solve solution")
     matrix = create_csr_matrix(6, 6, &
         [1,1,1,2,2,2,3,3,3,4,4,4,5,5,5,6,6,6], &
         [1,2,6,1,2,3,2,3,4,3,4,5,4,5,6,1,5,6], &
@@ -556,30 +557,40 @@ function test_sparse_solver_workspace() result(rst)
          -1.0d0,4.0d0,-1.0d0,-1.0d0,-1.0d0,4.0d0])
     rhs6 = [-4.0d0, 4.0d0, 6.0d0, 8.0d0, 10.0d0, 18.0d0]
     call work%factor(matrix, flag)
-    rst = rst .and. flag == LA_NO_ERROR
+    call check(flag == LA_NO_ERROR, "six-row factor")
     call work%solve(matrix, rhs6, x6, flag)
-    rst = rst .and. flag == LA_NO_ERROR
-    rst = rst .and. maxval(abs(x6 - [1.0d0,2.0d0,3.0d0,4.0d0,5.0d0,6.0d0])) < 1.0d-7
+    call check(flag == LA_NO_ERROR, "six-row solve status")
+    call check(maxval(abs(x6 - [1.0d0,2.0d0,3.0d0,4.0d0,5.0d0,6.0d0])) < 1.0d-7, "six-row solution")
     matrix = diag_to_csr([1.0d0, 0.0d0])
     call work%factor(matrix, flag)
-    rst = rst .and. flag == LA_SINGULAR_MATRIX_ERROR
+    call check(flag == LA_SINGULAR_MATRIX_ERROR, "singular factor")
     call work%solve_prepared(rhs2, x2, flag)
-    rst = rst .and. flag == LA_NOT_INITIALIZED_ERROR
+    call check(flag == LA_NOT_INITIALIZED_ERROR, "singular factor invalidates operator")
     matrix = diag_to_csr([1.0d0, 1.0d0])
     call lu_factor(matrix, factors, ju2, droptol=epsilon(1.0d0), flag=flag)
-    rst = rst .and. flag == LA_NO_ERROR
+    call check(flag == LA_NO_ERROR, "reference factor")
     call work%factor(matrix, flag)
-    rst = rst .and. flag == LA_NO_ERROR
+    call check(flag == LA_NO_ERROR, "large right-hand side factor")
     rhs2 = huge(1.0d0)
     call pgmres_solve(matrix, factors, ju2, rhs2, reference, im=2, &
         tol=sqrt(epsilon(1.0d0)), maxits=200, flag=reference_flag)
     call work%solve_prepared(rhs2, x2, flag)
-    rst = rst .and. flag == reference_flag
+    call check(flag == reference_flag, "large right-hand side status matches reference")
+    if (flag /= reference_flag) print *, "workspace status, reference status:", flag, reference_flag
     matrix = create_csr_matrix(2, 2, [1,1,2], [1,2,2], [1.0d0, 1.0d0, 1.0d0])
     matrix%column_indices(2) = matrix%column_indices(1)
     call work%factor(matrix, flag)
-    rst = rst .and. flag == LA_MATRIX_FORMAT_ERROR
+    call check(flag == LA_MATRIX_FORMAT_ERROR, "duplicate column")
     if (.not.rst) print *, "TEST FAILED: test_sparse_solver_workspace"
+contains
+    subroutine check(condition, description)
+        logical, intent(in) :: condition
+        character(*), intent(in) :: description
+        if (.not.condition) then
+            print *, "test_sparse_solver_workspace: ", description
+            rst = .false.
+        end if
+    end subroutine
 end function
 
 function test_sparse_newton_reuse() result(rst)
