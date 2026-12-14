@@ -44,11 +44,13 @@ contains
 ! ------------------------------------------------------------------------------
 function test_dense_solver_workspace() result(rst)
     !! Check LU, rank-revealing fallback, resizing, and failed factorization.
+    use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
     logical :: rst
     type(dense_solver_workspace) :: workspace
     real(real64) :: matrix(2,2), invalid(2,3), rhs(2), result(2)
     real(real64) :: matrix3(3,3), rhs3(3), result3(3)
-    integer :: info
+    real(real64) :: matrix4(4,4), rhs4(4), result4(4), expected4(4), scale, large, small
+    integer :: info, k
 
     rst = .true.
     matrix = reshape([2.0d0, 0.0d0, 0.0d0, 3.0d0], [2,2])
@@ -89,6 +91,39 @@ function test_dense_solver_workspace() result(rst)
     rst = rst .and. info == 0
     call workspace%solve(rhs, result, info)
     rst = rst .and. info == 0 .and. abs(result(2)) < 1.0d-12
+
+    matrix4 = reshape([4.0d0, -0.5d0, 0.25d0, 0.75d0, &
+        1.0d0, 5.0d0, -0.75d0, 0.25d0, &
+        -0.25d0, 0.5d0, 6.0d0, -1.0d0, &
+        0.5d0, -0.25d0, 1.0d0, 7.0d0], [4,4])
+    expected4 = [1.0d0, -2.0d0, 3.0d0, -4.0d0]
+    do k = 1, 2
+        if (k == 1) then
+            scale = 1.0d-140
+        else
+            scale = 1.0d140
+        end if
+        call workspace%factor(scale * matrix4, info)
+        rst = rst .and. info == 0
+        rhs4 = matmul(scale * matrix4, expected4)
+        call workspace%solve(rhs4, result4, info)
+        rst = rst .and. info == 0 .and. all(abs(result4 - expected4) < 1.0d-12)
+        rhs4 = 0.0d0
+        call workspace%solve(rhs4, result4, info)
+        rst = rst .and. info == 0 .and. all(abs(result4) < 1.0d-12)
+    end do
+
+    large = 0.6d0 * huge(1.0d0)
+    small = 0.01d0 * large
+    matrix = reshape([large, small, -large, small], [2,2])
+    rhs = [0.0d0, 4.0d0*small]
+    call workspace%factor(matrix, info)
+    rst = rst .and. info == 0
+    call workspace%solve(rhs, result, info)
+    if (info == 0) then
+        rst = rst .and. all(ieee_is_finite(result))
+        if (all(ieee_is_finite(result))) rst = rst .and. all(abs(result - 2.0d0) < 1.0d-10)
+    end if
 
     invalid = 0.0d0
     call workspace%factor(invalid, info)

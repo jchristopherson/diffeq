@@ -6,8 +6,190 @@ generator on Windows:
 
 ```powershell
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_DIFFEQ_BENCHMARKS=ON
-cmake --build build --config Release --target sparse_bdf_benchmark parallel_jacobian_benchmark
+cmake --build build --config Release --target sparse_bdf_benchmark parallel_jacobian_benchmark dense_solver_benchmark
 ```
+
+## Dense solver benchmark and profiling
+
+[dense_solver_benchmark.f90](dense_solver_benchmark.f90) runs one selected
+solver per process. Its manufactured nonlinear ODE has a dense, state-dependent
+analytical Jacobian. For `i = 1..n`, it uses
+
+```
+y' = z' - D(y-z) + W(sin(y)-sin(z))
+z_i = a_i (cos(2t) + 0.25 sin(3t))
+a_i = 0.5 + 0.5 sin(pi i/(n+1))
+D_ii = 0.5 + 3.5(i-1)/(n-1)       [nonstiff]
+     = 5 + 95(i-1)/(n-1)           [stiff]
+W_ij = (2/n) sin(ij/(n+1)).
+```
+
+The initial state is `z(0)` and the exact solution is `z(t)`. The program
+checks the Jacobian against finite differences away from the solution and
+checks every output at `t = 0, 0.5, 1, 1.5, 2` against the exact solution.
+Both integration tolerances are 1e-7; the maximum permitted absolute solution
+error is 1e-4. This global-error check is not equivalent to the local error
+tolerances. Integration failure, invalid arguments, nonfinite output, or an
+accuracy failure produces a nonzero exit.
+
+Arguments are `[solver [stiff|nonstiff [states [repetitions]]]]`. Defaults
+are `bdf-modified stiff 64 5`; state count is 4--512 and repetitions must be
+positive. Solver names are `adams`, `bdf-full`, `bdf-modified`, `bdf-quasi`,
+`rk23`, `rk45`, `rk853`, `tsit54`, `rosenbrock`, `kc4`, and `kc5`. The BDF
+names select full Newton, modified Newton, and good-Broyden quasi-Newton,
+respectively. BDF may fall back to another scheme on a failed corrector, so
+the selection does not prove that every iteration used that scheme.
+
+```powershell
+$env:OMP_NUM_THREADS = "1"
+$env:OMP_DYNAMIC = "FALSE"
+$env:MKL_NUM_THREADS = "1"
+$env:MKL_DYNAMIC = "FALSE"
+$env:OPENBLAS_NUM_THREADS = "1"
+.\build\benchmarks\dense_solver_benchmark.exe bdf-quasi stiff 64 100
+foreach ($solver in "adams", "bdf-full", "bdf-modified", "bdf-quasi",
+    "rk23", "rk45", "rk853", "tsit54", "rosenbrock", "kc4", "kc5") {
+    .\build\benchmarks\dense_solver_benchmark.exe $solver stiff 64 10
+    .\build\benchmarks\dense_solver_benchmark.exe $solver nonstiff 64 10
+}
+```
+
+One untimed solve warms up the runtime and solver workspace. Each timed solve
+restarts from the same initial conditions with an empty output buffer; wall
+time includes the solve and requested output interpolation, but not solution
+retrieval or validation. The printed counts are for the final solve, not the
+sum over repetitions. The program reports total and mean wall time; repeat
+whole processes and compare medians or distributions. Set the threading
+controls appropriate to the linked BLAS, and record the compiler, flags,
+dependencies, hardware, and thread settings.
+
+For function-level investigation, build with optimization and debug symbols
+(for example, CMake `RelWithDebInfo`), then run a CPU sampling profiler on one
+selected command. Increase repetitions until samples are adequate; the
+profiler also sees startup, the Jacobian check, the warm-up, and validation,
+which are outside the printed solve time. Include symbols for the library and,
+where possible, the BLAS. Compare profiles across state counts and both
+workloads, and inspect solver, callback, allocation, and linear-algebra costs.
+Counts alone do not measure where time is spent; matrix factorization counts,
+for example, do not include every operation on retained factors.
+
+### Example measurements
+
+One optimized GNU Fortran 15.2 Windows build with Intel MKL and a local LINALG
+checkout was run with one OpenMP and one MKL thread. Each entry is the median
+of three process runs, each the mean of five timed 64-state solves, in
+milliseconds; these are exploratory measurements, not stable rankings or
+function-level profiles.
+Maximum checked errors ranged from 1.2e-9 to 6.93e-5.
+
+| Solver | Nonstiff ms | Stiff ms | Stiff RHS / Jacobians / factorizations |
+|---|---:|---:|---:|
+| Adams | 0.910 | 2.106 | 324 / 0 / 0 |
+| BDF full | 30.562 | 30.825 | 343 / 169 / 169 |
+| BDF modified | 10.648 | 10.171 | 413 / 26 / 26 |
+| BDF quasi | 7.237 | 8.712 | 514 / 5 / 5 |
+| RK23 | 2.281 | 3.818 | 1177 / 0 / 0 |
+| RK45 | 0.715 | 4.231 | 1267 / 0 / 0 |
+| RK853 | 1.497 | 17.945 | 5866 / 0 / 0 |
+| Tsitouras 54 | 0.731 | 3.758 | 1240 / 0 / 0 |
+| Rosenbrock | 10.020 | 24.640 | 1730 / 247 / 247 |
+| Kennedy--Carpenter 4 | 5.778 | 10.500 | 825 / 1 / 75 |
+| Kennedy--Carpenter 5 | 3.848 | 8.512 | 705 / 1 / 46 |
+
+These counts suggest examining BDF matrix reuse versus extra RHS and
+quasi-Newton update work, Rosenbrock factorization frequency, and the explicit
+methods' RHS work under stiffness. KC4 and KC5 reuse the Jacobian while still
+refactoring as steps change, another candidate for measurement. The nonstiff
+KC5 run had maximum error 6.93e-5, much higher than several others despite
+the same requested tolerances: compare actual error, not just runtime.
+The manufactured forcing keeps the solution on a smooth trajectory and the
+dense callback itself does substantial work; results do not generalize to
+other nonlinear systems, DAEs, sparse models, or BLAS implementations.
+
+### Rosenbrock performance investigation
+
+The following measurements originally guided the residual-check change. They used
+the dense benchmark above, an `-O3` static GNU Fortran 15.2 build on Windows,
+Intel MKL from oneAPI 2024.0, LINALG checkout `97c4818b`, and an Intel
+i7-4790K. OpenMP and MKL used one thread and dynamic teams were disabled.
+Instrumentation in isolated copies of the benchmark and dense workspace used
+`system_clock` around selected routines; it adds overhead and does not
+provide a sampling profile. The original measurements preceded the production
+change.
+
+For the stiff 128-state case, an instrumented solve took 126.4 ms. Its
+measured components, in milliseconds per solve, were:
+
+| Component | Time |
+|---|---:|
+| Six stage solves per step, including residual checks | 70.5 |
+| Residual checks within those stage solves | 63.8 |
+| Triangular solves within those stage solves | 6.4 |
+| Matrix preparation and factorization | 33.4 |
+| LU within matrix preparation | 18.3 |
+| Condition estimation within matrix preparation | 6.2 |
+| RHS callbacks | 16.1 |
+| Analytical Jacobian callbacks | 1.9 |
+
+These intervals are inclusive where indicated, so subcomponents must not be
+added to their parents. Unlisted solver and timer overhead accounts for the
+remaining time. There were 247 accepted steps, no rejected steps, 247
+Jacobians and factorizations, 1,482 stage solves and no QR fallbacks. At 256
+states, a 604.7 ms solve spent 358.8 ms in residual checks and 93.1 ms in LU.
+These results describe this particular manufactured ODE and machine, not all
+Rosenbrock workloads.
+
+The original residual check in
+[diffeq_dense_workspace.f90](../src/diffeq_dense_workspace.f90) walked a
+column-major matrix by rows and recomputed the right-hand-side and solution
+infinity norms for each row. Two isolated prototypes kept the LU residual
+check and QR fallback:
+
+1. **Hoist:** compute the two vector norms once per stage solve.
+2. **Stream:** also accumulate the matrix-vector product and absolute row
+   sums by columns, with contiguous matrix access.
+
+The library now implements both optimizations with reusable workspace. The
+following compares the original implementation with the final change, using
+matched `-O3 -g -pg` builds on the same machine and thread settings described
+above. Unlike the component breakdown, these measurements have no explicit
+routine timers. Each entry is the median of three process runs, each the mean
+of five timed solves, in milliseconds. Baseline and updated runs were
+interleaved.
+
+| Problem | States | Original | Updated |
+|---|---:|---:|---:|
+| Stiff | 32 | 12.323 | 10.181 |
+| Stiff | 64 | 37.743 | 26.995 |
+| Stiff | 128 | 126.677 | 86.958 |
+| Stiff | 256 | 618.882 | 316.558 |
+| Nonstiff | 32 | 4.992 | 4.092 |
+| Nonstiff | 64 | 14.353 | 10.359 |
+| Nonstiff | 128 | 52.795 | 34.188 |
+| Nonstiff | 256 | 242.291 | 130.315 |
+
+For every case, the step, RHS, Jacobian, and factorization counts and the
+printed maximum solution errors agreed between the original and updated
+implementations. The checks use the same threshold and retain the QR fallback,
+but a different accumulation order may change rounding. These measurements do
+not establish equivalent behavior or speedups for every matrix, problem,
+compiler, or BLAS library.
+
+**Further investigation:**
+
+- A per-matrix cached infinity norm might avoid recalculating row sums for
+  all six stages. Preserve finite checks, the residual threshold, factor
+  invalidation and QR fallback; test extreme scales, singular and nearly
+  singular matrices, and all consumers of the shared workspace.
+- After that, measure factorization and condition estimation. Reusing an old
+  Jacobian or factorization is a higher-risk algorithmic change: the
+  Rosenbrock iteration matrix also changes with step size, and order,
+  stability, error control, and DAE behavior must be validated. Do not remove
+  the condition estimate or residual check merely to save time.
+- For rejected steps, examine whether the time derivative, evaluated at the
+  unchanged starting state, can be safely reused. The measured problem had no
+  rejected steps, so it provides no estimate of the benefit. The extra work
+  for state-dependent mass matrices was also not measured.
 
 ## Sparse BDF benchmark
 

@@ -2,6 +2,8 @@ add_executable(sparse_bdf_benchmark sparse_bdf_benchmark.f90)
 target_link_libraries(sparse_bdf_benchmark diffeq)
 add_executable(parallel_jacobian_benchmark parallel_jacobian_benchmark.f90)
 target_link_libraries(parallel_jacobian_benchmark diffeq)
+add_executable(dense_solver_benchmark dense_solver_benchmark.f90)
+target_link_libraries(dense_solver_benchmark diffeq)
 
 if (BUILD_SHARED_LIBS AND WIN32)
     add_custom_command(
@@ -18,9 +20,30 @@ if (BUILD_SHARED_LIBS AND WIN32)
         $<TARGET_FILE_DIR:parallel_jacobian_benchmark>
         COMMAND_EXPAND_LISTS
     )
+    add_custom_command(
+        TARGET dense_solver_benchmark POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        $<TARGET_RUNTIME_DLLS:dense_solver_benchmark>
+        $<TARGET_FILE_DIR:dense_solver_benchmark>
+        COMMAND_EXPAND_LISTS
+    )
 endif()
 
 if (BUILD_TESTING)
+    foreach(solver adams bdf-full bdf-modified bdf-quasi rk23 rk45 rk853 tsit54 rosenbrock kc4 kc5)
+        foreach(problem stiff nonstiff)
+            add_test(NAME dense_solver_${solver}_${problem}
+                COMMAND $<TARGET_FILE:dense_solver_benchmark> ${solver} ${problem} 8 2)
+            set_tests_properties(dense_solver_${solver}_${problem} PROPERTIES
+                ENVIRONMENT "OMP_NUM_THREADS=1;MKL_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1")
+        endforeach()
+    endforeach()
+    add_test(NAME dense_solver_invalid_solver COMMAND $<TARGET_FILE:dense_solver_benchmark> invalid)
+    add_test(NAME dense_solver_invalid_problem COMMAND $<TARGET_FILE:dense_solver_benchmark> rk45 invalid)
+    add_test(NAME dense_solver_invalid_size COMMAND $<TARGET_FILE:dense_solver_benchmark> rk45 stiff 3)
+    add_test(NAME dense_solver_invalid_repetitions COMMAND $<TARGET_FILE:dense_solver_benchmark> rk45 stiff 8 0)
+    set_tests_properties(dense_solver_invalid_solver dense_solver_invalid_problem dense_solver_invalid_size
+        dense_solver_invalid_repetitions PROPERTIES WILL_FAIL TRUE)
     add_test(NAME sparse_bdf_benchmark_smoke COMMAND $<TARGET_FILE:sparse_bdf_benchmark> 20)
     set_tests_properties(sparse_bdf_benchmark_smoke PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=1")
     add_test(NAME sparse_bdf_benchmark_tuned COMMAND $<TARGET_FILE:sparse_bdf_benchmark>

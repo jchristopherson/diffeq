@@ -55,6 +55,8 @@ module diffeq_dense_workspace
             !! Original matrix, LU factors, and disposable QR input.
         real(real64), allocatable :: rhs(:), work(:), condition_work(:)
             !! QR right-hand side, LAPACK work, and condition-estimation work.
+        real(real64), allocatable :: residual(:), row_norms(:)
+            !! Scratch for checking LU solutions against the original matrix.
         real(real64), allocatable :: tau(:)
             !! Householder scalars of the retained QR factorization.
         integer, allocatable :: pivots(:), qr_pivots(:), condition_iwork(:)
@@ -116,13 +118,13 @@ subroutine dense_factor(this, matrix, info, qr_only)
     if (allocated(this%pivots)) then
         if (size(this%pivots) /= n) deallocate(this%matrix, this%factors, this%qr, &
             this%rhs, this%work, this%condition_work, this%tau, this%pivots, &
-            this%qr_pivots, this%condition_iwork)
+            this%qr_pivots, this%condition_iwork, this%residual, this%row_norms)
     end if
 
     if (.not.allocated(this%pivots)) then
         allocate(this%matrix(n,n), this%factors(n,n), this%qr(n,n), this%rhs(n), &
             this%tau(n), this%pivots(n), this%qr_pivots(n), this%condition_work(4*n), &
-            this%condition_iwork(n))
+            this%condition_iwork(n), this%residual(n), this%row_norms(n))
 
         ! Query DGELSY once so subsequent solves need no workspace allocation.
         ! The work array also serves DGEQP3 and DORMQR, which need 3n+1 and n.
@@ -204,8 +206,8 @@ subroutine dense_solve(this, b, x, info)
     integer, intent(out) :: info
         !! Zero on success, -1 for invalid input or non-finite output, or a
         !! nonzero LAPACK status.
-    integer :: n, i, rank
-    real(real64) :: error_norm, scale
+    integer :: n, i, j, rank
+    real(real64) :: error_norm, scale, xnorm, bnorm, row_error, row_scale
     logical :: fallback
 
     n = size(b)
@@ -220,14 +222,33 @@ subroutine dense_solve(this, b, x, info)
         if (info /= 0) return
         fallback = .not.all(ieee_is_finite(x))
         if (.not.fallback) then
-            ! Test the computed solution against the stored, unfactored matrix.
-            error_norm = 0.0d0
-            scale = maxval(abs(b))
-            do i = 1, n
-                error_norm = max(error_norm, abs(dot_product(this%matrix(i,:), x) - b(i)))
-                scale = max(scale, sum(abs(this%matrix(i,:))) * maxval(abs(x)) + maxval(abs(b)))
+            ! Accumulate by column for contiguous access to the original matrix.
+            this%residual = 0.0d0
+            this%row_norms = 0.0d0
+            do j = 1, n
+                do i = 1, n
+                    this%residual(i) = this%residual(i) + this%matrix(i,j) * x(j)
+                    this%row_norms(i) = this%row_norms(i) + abs(this%matrix(i,j))
+                end do
             end do
-            fallback = .not.ieee_is_finite(error_norm) .or. .not.ieee_is_finite(scale)
+            fallback = .not.all(ieee_is_finite(this%residual)) .or. &
+                .not.all(ieee_is_finite(this%row_norms))
+            error_norm = 0.0d0
+            bnorm = maxval(abs(b))
+            xnorm = maxval(abs(x))
+            scale = bnorm
+            if (.not.fallback) then
+                do i = 1, n
+                    row_error = abs(this%residual(i) - b(i))
+                    row_scale = this%row_norms(i) * xnorm + bnorm
+                    if (.not.ieee_is_finite(row_error) .or. .not.ieee_is_finite(row_scale)) then
+                        fallback = .true.
+                        exit
+                    end if
+                    error_norm = max(error_norm, row_error)
+                    scale = max(scale, row_scale)
+                end do
+            end if
             if (.not.fallback) fallback = error_norm > 100.0d0 * epsilon(1.0d0) * scale
         end if
     end if
