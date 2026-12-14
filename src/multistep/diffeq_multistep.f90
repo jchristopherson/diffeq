@@ -745,6 +745,7 @@ subroutine mi_newton_iteration(this, sys, h, x, ypred, ynew, converged, modified
     tol = this%get_newton_tolerance()
     ynew = ypred
     rebuild = .true.
+    factored = .false.
     if (modified) rebuild = .not.mi_can_reuse_jacobian(this, h)
     if (modified .and. .not.rebuild) this%m_jacReuses = this%m_jacReuses + 1
     previous_residual = huge(1.0d0)
@@ -755,7 +756,7 @@ subroutine mi_newton_iteration(this, sys, h, x, ypred, ynew, converged, modified
             call this%build_linear_system(sys, h, x + h, ynew, this%m_denseA, &
                 this%m_denseRhs, args = args, err = err)
             if (err%error_flag /= 0) return
-            call this%m_denseSolver%factor(this%m_denseA, flag, qr_only = .true.)
+            call this%m_denseSolver%factor(this%m_denseA, flag)
             if (flag /= 0) exit
             call this%log_matrix_factorization()
             factored = .true.
@@ -770,7 +771,7 @@ subroutine mi_newton_iteration(this, sys, h, x, ypred, ynew, converged, modified
             call this%build_linear_system(sys, h, x + h, ynew, this%m_denseA, &
                 this%m_denseRhs, args = args, err = err)
             if (err%error_flag /= 0) return
-            call this%m_denseSolver%factor(this%m_denseA, flag, qr_only = .true.)
+            call this%m_denseSolver%factor(this%m_denseA, flag)
             if (flag /= 0) exit
             call this%log_matrix_factorization()
             factored = .true.
@@ -950,8 +951,10 @@ subroutine mi_quasi_newton_iteration(this, sys, h, x, ypred, ynew, converged, ar
     !! and its factors persist across corrector calls and are refreshed when
     !! the residual fails to shrink by the refactor ratio. A new integration,
     !! a dimension change, a scheme change, a sparse solve, or a failed attempt
-    !! invalidates them. The updated matrix satisfies the latest residual
-    !! secant equation.
+    !! invalidates them. If a correction reduces the residual by at least 90%
+    !! and does not trigger a refresh, the existing factors are retained
+    !! without a rank-one update. Otherwise, when an update is applied, the
+    !! updated matrix satisfies the latest residual secant equation.
     !! Invalid factors or an exhausted iteration budget return nonconvergence
     !! so the dispatcher can try modified Newton.
     class(newton_multistep_integrator), intent(inout) :: this
@@ -1059,6 +1062,10 @@ subroutine mi_quasi_newton_iteration(this, sys, h, x, ypred, ynew, converged, ar
             exit
         end if
         if (refresh) cycle
+        if (residual <= 0.1d0 * previous_residual) then
+            fresh_matrix = .false.
+            cycle
+        end if
         x2 = dot_product(this%m_denseDelta, this%m_denseDelta)
         if (.not.ieee_is_finite(x2) .or. x2 <= tiny(1.0d0)) exit
         ! The stored right-hand side is -F, so the secant difference is -db.

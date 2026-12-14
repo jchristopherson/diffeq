@@ -42,8 +42,23 @@ if (BUILD_TESTING)
     add_test(NAME dense_solver_invalid_problem COMMAND $<TARGET_FILE:dense_solver_benchmark> rk45 invalid)
     add_test(NAME dense_solver_invalid_size COMMAND $<TARGET_FILE:dense_solver_benchmark> rk45 stiff 3)
     add_test(NAME dense_solver_invalid_repetitions COMMAND $<TARGET_FILE:dense_solver_benchmark> rk45 stiff 8 0)
+    foreach(solver adams bdf-full bdf-modified bdf-quasi rk23 rk45 rk853 tsit54 rosenbrock kc4 kc5)
+        add_test(NAME dense_solver_${solver}_transient
+            COMMAND $<TARGET_FILE:dense_solver_benchmark> ${solver} transient 16 2)
+        set_tests_properties(dense_solver_${solver}_transient PROPERTIES
+            ENVIRONMENT "OMP_NUM_THREADS=1;MKL_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1")
+    endforeach()
+    add_test(NAME dense_solver_bdf_no_reuse
+        COMMAND $<TARGET_FILE:dense_solver_benchmark> bdf-modified transient 16 2 0 0)
+    set_tests_properties(dense_solver_bdf_no_reuse PROPERTIES
+        ENVIRONMENT "OMP_NUM_THREADS=1;MKL_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1")
+    add_test(NAME dense_solver_invalid_reuse COMMAND $<TARGET_FILE:dense_solver_benchmark> bdf-modified stiff 8 1 -1)
+    add_test(NAME dense_solver_invalid_band COMMAND $<TARGET_FILE:dense_solver_benchmark> bdf-modified stiff 8 1 1 NaN)
+    add_test(NAME dense_solver_negative_band COMMAND $<TARGET_FILE:dense_solver_benchmark> bdf-modified stiff 8 1 1 -0.1)
+    add_test(NAME dense_solver_invalid_reuse_solver COMMAND $<TARGET_FILE:dense_solver_benchmark> rk45 stiff 8 1 1)
     set_tests_properties(dense_solver_invalid_solver dense_solver_invalid_problem dense_solver_invalid_size
-        dense_solver_invalid_repetitions PROPERTIES WILL_FAIL TRUE)
+        dense_solver_invalid_repetitions dense_solver_invalid_reuse dense_solver_invalid_band dense_solver_negative_band
+        dense_solver_invalid_reuse_solver PROPERTIES WILL_FAIL TRUE)
     add_test(NAME sparse_bdf_benchmark_smoke COMMAND $<TARGET_FILE:sparse_bdf_benchmark> 20)
     set_tests_properties(sparse_bdf_benchmark_smoke PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=1")
     add_test(NAME sparse_bdf_benchmark_tuned COMMAND $<TARGET_FILE:sparse_bdf_benchmark>

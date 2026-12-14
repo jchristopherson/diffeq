@@ -30,9 +30,12 @@ module diffeq_test_bdf
         logical :: nonlinear = .false.
         logical :: first_singular = .false.
         logical :: spectrum = .false.
+        logical :: rank_deficient = .false., record_history = .false.
         real(real64) :: start = 1.0d0
         real(real64) :: slope = 1.0d0
         real(real64) :: spectrum_decades = 8.0d0
+        real(real64) :: history(20) = 0.0d0
+        integer :: history_count = 0
     contains
         procedure :: build_linear_system => test_build_dense
         procedure :: build_sparse_linear_system => test_build_sparse
@@ -188,6 +191,61 @@ function test_multistep_newton_schemes() result(rst)
     if (.not.rst) print *, "TEST FAILED: test_multistep_newton_schemes"
 end function
 
+function test_bdf_dense_optimizations() result(rst)
+    logical :: rst, converged
+    type(newton_test_integrator) :: integrator
+    type(ode_container) :: model
+    type(ode_callback_error) :: status
+    real(real64) :: y(1), y2(2), third, fourth
+    integer :: scheme, step
+    real(real64), parameter :: steps(3) = [1.0d0, 1.25d0, 1.5d0]
+    integer, parameter :: expected_builds(3) = [1, 1, 2]
+
+    rst = .true.
+    call integrator%set_linear_solver_scheme(DIFFEQ_MODIFIED_NEWTON_SOLVE)
+    do step = 1, size(steps)
+        call integrator%correct(model, steps(step), real(step,real64), [1.0d0], y, converged, err=status)
+        rst = rst .and. status%error_flag == 0 .and. converged
+        rst = rst .and. abs(y(1) - 2.0d0) < 1.0d-12 .and. integrator%builds == expected_builds(step)
+    end do
+
+    do scheme = DIFFEQ_FULL_NEWTON_SOLVE, DIFFEQ_MODIFIED_NEWTON_SOLVE, 2
+        call integrator%set_linear_solver_scheme(scheme)
+        call integrator%reset_newton_matrix()
+        integrator%spectrum = .true.
+        integrator%spectrum_decades = 12.0d0
+        call integrator%correct(model, 1.0d0, 0.0d0, [0.0d0, 0.0d0], y2, converged, err=status)
+        rst = rst .and. status%error_flag == 0 .and. converged .and. maxval(abs(y2 - 2.0d0)) < 1.0d-7
+
+        call integrator%reset_newton_matrix()
+        integrator%spectrum_decades = 20.0d0
+        call integrator%correct(model, 1.0d0, 0.0d0, [2.0d0, 0.0d0], y2, converged, err=status)
+        rst = rst .and. status%error_flag == 0 .and. converged .and. maxval(abs(y2 - 2.0d0)) < 1.0d-7
+
+        call integrator%reset_newton_matrix()
+        integrator%spectrum = .false.
+        integrator%rank_deficient = .true.
+        call integrator%correct(model, 1.0d0, 0.0d0, [0.0d0, 5.0d0], y2, converged, err=status)
+        rst = rst .and. status%error_flag == 0 .and. converged
+        rst = rst .and. maxval(abs(y2 - [2.0d0, 5.0d0])) < 1.0d-12
+        integrator%rank_deficient = .false.
+    end do
+
+    call integrator%set_linear_solver_scheme(DIFFEQ_QUASI_NEWTON_SOLVE)
+    call integrator%reset_newton_matrix()
+    integrator%nonlinear = .true.
+    integrator%record_history = .true.
+    call integrator%correct(model, 1.0d0, 0.0d0, [1.0d0], y, converged, err=status)
+    third = 1.4d0 + (2.0d0 - 1.4d0**2) / 2.9d0
+    fourth = third + (2.0d0 - third**2) / 2.9d0
+    rst = rst .and. status%error_flag == 0 .and. converged .and. abs(y(1) - sqrt(2.0d0)) < 1.0d-7
+    rst = rst .and. integrator%history_count >= 5
+    rst = rst .and. abs(integrator%history(4) - third) < 1.0d-12
+    rst = rst .and. abs(integrator%history(5) - fourth) < 1.0d-12
+
+    if (.not.rst) print *, "TEST FAILED: test_bdf_dense_optimizations"
+end function
+
 function test_bdf_newton_integrations() result(rst)
     logical :: rst
     type(bdf) :: integrator
@@ -210,6 +268,7 @@ function test_bdf_newton_integrations() result(rst)
             call integrator%set_linear_solver_scheme(scheme)
             call integrator%clear_buffer()
             call integrator%solve(model, [0.0d0, 0.25d0, 0.5d0, 1.0d0], [1.0d0])
+            rst = rst .and. integrator%get_integration_successful()
             solution = integrator%get_solution()
             if (size(solution,1) /= 4 .or. size(solution,2) /= 2) then
                 rst = .false.
@@ -233,6 +292,7 @@ function test_bdf_newton_integrations() result(rst)
             call integrator%set_linear_solver_scheme(scheme)
             call integrator%clear_buffer()
             call integrator%solve(model, [0.0d0, 0.25d0, 0.5d0, 1.0d0], [1.0d0])
+            rst = rst .and. integrator%get_integration_successful()
             solution = integrator%get_solution()
             if (size(solution,1) /= 4 .or. size(solution,2) /= 2) then
                 rst = .false.
@@ -324,7 +384,14 @@ subroutine test_corrector_rhs(this, sys, h, x, y, b, args, err)
     class(*), intent(in), optional, target :: args
     type(ode_callback_error), intent(out) :: err
     this%residuals = this%residuals + 1
-    if (this%spectrum) then
+    if (this%record_history .and. this%history_count < size(this%history)) then
+        this%history_count = this%history_count + 1
+        this%history(this%history_count) = y(1)
+    end if
+    if (this%rank_deficient) then
+        b = 0.0d0
+        b(1) = 2.0d0 - y(1)
+    else if (this%spectrum) then
         block
             integer :: i
             do i = 1, size(y)
@@ -352,7 +419,9 @@ subroutine test_build_dense(this, sys, h, x, y, A, b, args, err)
     block
         integer :: i
         do i = 1, size(y)
-            if (this%spectrum) then
+            if (this%rank_deficient) then
+                if (i == 1) A(i,i) = 1.0d0
+            else if (this%spectrum) then
                 A(i,i) = 10.0d0**(this%spectrum_decades * real(i-1,real64) / real(max(1,size(y)-1),real64))
             else if (this%nonlinear) then
                 A(i,i) = 2.0d0*y(i)
@@ -1285,8 +1354,8 @@ function test_bdf_singular_mass_matrix() result(rst)
     type(ode_container) :: mdl
     type(cartesian_pendulum_properties) :: args
     real(real64), allocatable :: sol(:,:)
-    integer :: i, n
-    real(real64) :: r
+    integer :: i, n, scheme
+    real(real64) :: r, scheme_tol, max_constraint
 
     ! Initialization
     rst = .true.
@@ -1298,27 +1367,37 @@ function test_bdf_singular_mass_matrix() result(rst)
     call integrator%set_absolute_tolerance(1.0d-9)
     call integrator%set_relative_tolerance(1.0d-9)
 
-    ! Compute the solution
-    call integrator%solve(mdl, [0.0d0, 1.0d0], &
-        [length, 0.0d0, 0.0d0, 0.0d0, 0.0d0], args=args)
-    sol = integrator%get_solution()
-    n = size(sol, 1)
-
-    ! The constraint must hold at every reported point
-    do i = 1, n
-        r = sol(i,2)**2 + sol(i,4)**2 - length**2
-        if (abs(r) > tol) then
+    do scheme = DIFFEQ_FULL_NEWTON_SOLVE, DIFFEQ_MODIFIED_NEWTON_SOLVE
+        call integrator%set_linear_solver_scheme(scheme)
+        scheme_tol = tol
+        ! The pre-optimization quasi-Newton path also accumulates larger DAE constraint error.
+        if (scheme == DIFFEQ_QUASI_NEWTON_SOLVE) scheme_tol = 2.0d-5
+        call integrator%clear_buffer()
+        call integrator%solve(mdl, [0.0d0, 1.0d0], &
+            [length, 0.0d0, 0.0d0, 0.0d0, 0.0d0], args=args)
+        sol = integrator%get_solution()
+        n = size(sol, 1)
+        if (.not.integrator%get_integration_successful() .or. n < 2 .or. .not.all(ieee_is_finite(sol))) then
             rst = .false.
-            print "(A)", "TEST FAILED: test_bdf_singular_mass_matrix -1"
+            print "(A,I0,A,I0)", "TEST FAILED: test_bdf_singular_mass_matrix -1, scheme ", scheme, ", points ", n
             return
         end if
-    end do
 
-    ! The pendulum must actually have moved
-    if (abs(sol(n,4)) < 1.0d-3) then
-        rst = .false.
-        print "(A)", "TEST FAILED: test_bdf_singular_mass_matrix -2"
-    end if
+        max_constraint = 0.0d0
+        do i = 1, n
+            r = sol(i,2)**2 + sol(i,4)**2 - length**2
+            max_constraint = max(max_constraint, abs(r))
+        end do
+        if (max_constraint > scheme_tol) then
+            rst = .false.
+            print "(A,I0,A,ES12.4)", "TEST FAILED: test_bdf_singular_mass_matrix, scheme ", scheme, &
+                ", constraint ", max_constraint
+        end if
+        if (abs(sol(n,4)) < 1.0d-3) then
+            rst = .false.
+            print "(A)", "TEST FAILED: test_bdf_singular_mass_matrix -2"
+        end if
+    end do
 end function
 
 ! ------------------------------------------------------------------------------

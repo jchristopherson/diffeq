@@ -20,21 +20,28 @@ y' = z' - D(y-z) + W(sin(y)-sin(z))
 z_i = a_i (cos(2t) + 0.25 sin(3t))
 a_i = 0.5 + 0.5 sin(pi i/(n+1))
 D_ii = 0.5 + 3.5(i-1)/(n-1)       [nonstiff]
-     = 5 + 95(i-1)/(n-1)           [stiff]
+     = 5 + 95(i-1)/(n-1)           [stiff, transient]
 W_ij = (2/n) sin(ij/(n+1)).
 ```
 
-The initial state is `z(0)` and the exact solution is `z(t)`. The program
-checks the Jacobian against finite differences away from the solution and
-checks every output at `t = 0, 0.5, 1, 1.5, 2` against the exact solution.
+For `transient`, add `0.25*a_i*exp(-D_ii*t)` to `z_i`, including its
+derivative in the forcing. The initial state is `z(0)` and the exact solution
+is `z(t)`. The program checks the Jacobian against finite differences away
+from the solution and checks every output at `t = 0, 0.5, 1, 1.5, 2` against
+the exact solution. For `transient`, it also checks `t = 0.005, 0.02` during
+the initial decay.
 Both integration tolerances are 1e-7; the maximum permitted absolute solution
 error is 1e-4. This global-error check is not equivalent to the local error
 tolerances. Integration failure, invalid arguments, nonfinite output, or an
 accuracy failure produces a nonzero exit.
 
-Arguments are `[solver [stiff|nonstiff [states [repetitions]]]]`. Defaults
-are `bdf-modified stiff 64 5`; state count is 4--512 and repetitions must be
-positive. Solver names are `adams`, `bdf-full`, `bdf-modified`, `bdf-quasi`,
+Arguments are `[solver [problem [states [repetitions [reuses [band]]]]]]`,
+where `problem` is `stiff`, `nonstiff`, or `transient`. Defaults are
+`bdf-modified stiff 64 5`; state count is 4--512 and repetitions must be
+positive. The optional nonnegative reuse limit and finite nonnegative relative
+step-size reuse band apply only to BDF. They default to the solver settings,
+currently `20` and `0.3`; zero reuses disables cross-step reuse. Solver names
+are `adams`, `bdf-full`, `bdf-modified`, `bdf-quasi`,
 `rk23`, `rk45`, `rk853`, `tsit54`, `rosenbrock`, `kc4`, and `kc5`. The BDF
 names select full Newton, modified Newton, and good-Broyden quasi-Newton,
 respectively. BDF may fall back to another scheme on a failed corrector, so
@@ -47,6 +54,9 @@ $env:MKL_NUM_THREADS = "1"
 $env:MKL_DYNAMIC = "FALSE"
 $env:OPENBLAS_NUM_THREADS = "1"
 .\build\benchmarks\dense_solver_benchmark.exe bdf-quasi stiff 64 100
+.\build\benchmarks\dense_solver_benchmark.exe bdf-modified transient 128 5 0 0
+.\build\benchmarks\dense_solver_benchmark.exe bdf-modified transient 128 5 20 0.3
+.\build\benchmarks\dense_solver_benchmark.exe bdf-modified transient 128 5 200 2.0
 foreach ($solver in "adams", "bdf-full", "bdf-modified", "bdf-quasi",
     "rk23", "rk45", "rk853", "tsit54", "rosenbrock", "kc4", "kc5") {
     .\build\benchmarks\dense_solver_benchmark.exe $solver stiff 64 10
@@ -79,15 +89,16 @@ One optimized GNU Fortran 15.2 Windows build with Intel MKL and a local LINALG
 checkout was run with one OpenMP and one MKL thread. Each entry is the median
 of three process runs, each the mean of five timed 64-state solves, in
 milliseconds; these are exploratory measurements, not stable rankings or
-function-level profiles.
+function-level profiles. The BDF rows were rerun after the dense BDF changes;
+the other rows retain the earlier measurements.
 Maximum checked errors ranged from 1.2e-9 to 6.93e-5.
 
 | Solver | Nonstiff ms | Stiff ms | Stiff RHS / Jacobians / factorizations |
 |---|---:|---:|---:|
 | Adams | 0.910 | 2.106 | 324 / 0 / 0 |
-| BDF full | 30.562 | 30.825 | 343 / 169 / 169 |
-| BDF modified | 10.648 | 10.171 | 413 / 26 / 26 |
-| BDF quasi | 7.237 | 8.712 | 514 / 5 / 5 |
+| BDF full | 11.029 | 10.772 | 343 / 169 / 169 |
+| BDF modified | 4.828 | 4.597 | 413 / 26 / 26 |
+| BDF quasi | 5.708 | 6.636 | 538 / 5 / 5 |
 | RK23 | 2.281 | 3.818 | 1177 / 0 / 0 |
 | RK45 | 0.715 | 4.231 | 1267 / 0 / 0 |
 | RK853 | 1.497 | 17.945 | 5866 / 0 / 0 |
@@ -190,6 +201,92 @@ compiler, or BLAS library.
   unchanged starting state, can be safely reused. The measured problem had no
   rejected steps, so it provides no estimate of the benefit. The extra work
   for state-dependent mass matrices was also not measured.
+
+### Dense BDF performance investigation
+
+The following comparisons measured isolated prototypes before their adoption.
+The build, hardware, and thread settings match the
+Rosenbrock investigation above. Each time is the median of three interleaved
+process runs, each the mean of three timed solves, in milliseconds. Explicit
+`system_clock` instrumentation adds overhead. In every prototype and its
+baseline, the local `factored` flag in the dense Newton iteration was
+initialized to false to make cross-step reuse bookkeeping deterministic. The
+production implementation now also initializes the flag.
+
+**Matrix reuse.** On transient 128, modified Newton with the prior QR-only
+solve gave:
+
+| Maximum reuses / step band | Time | RHS evaluations | Factorizations |
+|---|---:|---:|---:|
+| 0 / 0 | 83.829 | 670 | 170 |
+| 20 / 0.3 (default) | 35.794 | 720 | 26 |
+| 200 / 2.0 | 46.634 | 980 | 17 |
+
+More aggressive reuse saved factorizations but increased RHS work and runtime.
+The LU-first prototype below showed the same tradeoff. This does not imply
+that the default is optimal for other systems.
+
+**Full and modified Newton.** The previous dense path requested QR only.
+An isolated prototype instead used the shared workspace's LU-first path,
+retaining its condition estimate, residual check, and rank-revealing QR
+fallback. QR factorization in the baseline is lazy and occurs during the
+first workspace solve, not the factor-setup call alone.
+
+| Problem | States | Full QR | Full LU-first | Modified QR | Modified LU-first |
+|---|---:|---:|---:|---:|---:|
+| Stiff | 128 | 72.495 | 35.017 | 23.404 | 13.633 |
+| Stiff | 256 | 379.283 | 140.164 | 87.703 | 48.251 |
+| Transient | 128 | 146.443 | 68.855 | 35.836 | 23.044 |
+| Transient | 256 | 760.341 | 285.740 | 122.564 | 76.758 |
+
+For these comparisons the printed step, RHS, Jacobian, and factorization
+counts and maximum checked errors matched. The production implementation now
+uses the LU-first path. Regression tests also cover singular and
+ill-conditioned corrector matrices, a state-dependent mass, and an index-1
+DAE; they cannot establish equivalent behavior for every system.
+
+**Quasi-Newton.** For transient 256, one instrumented baseline averaged
+about 57 ms per solve in QR rank-one updates, out of 173 ms total; that
+interval is not a sampling profile. A separate prototype skipped the update
+when the residual after a correction was at most 10% of its prior value,
+retaining the previous factors. It did not use the LU-first prototype:
+
+| Problem | States | Baseline | Conditional updates |
+|---|---:|---:|---:|
+| Stiff | 128 | 32.428 | 25.986 |
+| Stiff | 256 | 94.461 | 59.699 |
+| Transient | 64 | 14.337 | 14.875 |
+| Transient | 128 | 49.084 | 42.391 |
+| Transient | 256 | 173.442 | 139.241 |
+
+On transient 256, QR updates fell from 284 to 174 per solve, but accepted
+steps changed from 169 to 175 and RHS evaluations from 991 to 993. On
+transient 64 the prototype was slower, with RHS evaluations increasing from
+924 to 1,032. Maximum checked errors in the table were at most 8.7e-7.
+The production implementation now uses conditional updates by default.
+They change the nonlinear iteration and can alter convergence and accuracy.
+For example, the existing pendulum DAE at tolerances 1e-9 had maximum
+constraint error about 1.1e-5 with conditional updates and 1.2e-5 with the
+previous unconditional updates; neither result should be taken as a general
+DAE accuracy guarantee.
+A separate scratch-reuse/triangular-solve experiment did not consistently
+improve performance. An algebraic secant simplification was faster in some
+cases but assumes an exact linear solve and needs substantial numerical
+validation; it should not be adopted on these measurements alone.
+
+All timings and accuracy checks are specific to these manufactured problems,
+output times, build, and machine. The prototypes are independent and their
+benefits cannot be added together.
+
+After implementation, uninstrumented transient benchmark runs on the same
+machine and settings gave the following median milliseconds over three
+processes, each averaging three solves:
+
+| States | Full Newton | Modified Newton | Quasi-Newton |
+|---|---:|---:|---:|
+| 64 | 21.364 | 7.597 | 14.334 |
+| 128 | 69.186 | 22.604 | 42.574 |
+| 256 | 281.227 | 75.638 | 138.556 |
 
 ## Sparse BDF benchmark
 
