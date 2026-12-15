@@ -1,6 +1,7 @@
 program sparse_rosenbrock_benchmark
-    use iso_fortran_env, only : int64, real64
+    use iso_fortran_env, only : real64
     use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
+    use benchmark_clock, only : benchmark_time
     use diffeq, only : rosenbrock, ode_container, ode_results
     use linalg, only : csr_matrix, create_csr_matrix
     implicit none
@@ -9,7 +10,7 @@ program sparse_rosenbrock_benchmark
     real(real64), parameter :: times(3) = [0.0d0, 0.005d0, 0.02d0]
     real(real64), parameter :: tolerance = 1.0d-6, error_limit = 2.0d-4
     integer :: grid, n, reuse_ilu, i, j, k, output, stat
-    integer(int64) :: start, finish, clock_rate
+    real(real64) :: start, finish
     real(real64) :: dx, rate, drop, linear_tol, x, y, lambda1, lambda2, expected, max_error
     real(real64), allocatable :: initial(:), solution(:,:)
     character(len=80) :: arg
@@ -70,11 +71,10 @@ program sparse_rosenbrock_benchmark
     call integrator%set_sparse_gmres_tolerance(linear_tol)
     call integrator%set_sparse_preconditioner_reuse(reuse_ilu == 1)
 
-    call system_clock(count_rate=clock_rate)
-    if (clock_rate <= 0) error stop "Wall clock is unavailable"
-    call system_clock(start)
+    start = benchmark_time()
     call integrator%solve(model, times, initial)
-    call system_clock(finish)
+    finish = benchmark_time()
+    if (.not.ieee_is_finite(finish-start) .or. finish < start) error stop "Invalid wall clock"
     if (.not.integrator%get_integration_successful()) error stop "Integration failed"
     solution = integrator%get_solution()
     results = integrator%get_ode_results()
@@ -104,7 +104,7 @@ program sparse_rosenbrock_benchmark
     print "(A,ES12.4)", "Absolute and relative tolerances: ", tolerance
     print "(A,ES12.4,A,ES12.4)", "ILUT drop tolerance: ", drop, "; GMRES tolerance: ", linear_tol
     print "(A,L1)", "Reuse ILUT after matrix changes: ", reuse_ilu == 1
-    print "(A,F0.6,A)", "Solve wall time: ", real(finish-start,real64)/real(clock_rate,real64), " s"
+    print "(A,F0.6,A)", "Solve wall time: ", finish-start, " s"
     print "(A,I0)", "Successful steps: ", results%statistics%successful_steps
     print "(A,I0)", "Failed steps: ", results%statistics%failed_steps
     print "(A,I0)", "RHS evaluations: ", results%statistics%function_evaluations

@@ -1,7 +1,8 @@
 program parallel_jacobian_benchmark
-    use iso_fortran_env, only : int64, real64
+    use iso_fortran_env, only : real64
     use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
     use omp_lib, only : omp_get_num_threads, omp_get_thread_num, omp_get_dynamic, omp_get_thread_limit
+    use benchmark_clock, only : benchmark_time
     use diffeq, only : bdf, ode_container, ode_results
     use autodiff, only : dual, operator(+), operator(-), operator(*), sin, exp
     implicit none
@@ -9,7 +10,7 @@ program parallel_jacobian_benchmark
     real(real64), parameter :: pi = acos(-1.0d0)
     real(real64), parameter :: times(3) = [0.0d0, 0.05d0, 0.1d0]
     integer :: n, threads, repetitions, stat, i, j, run, active_threads, team_size, output, expected_calls
-    integer(int64) :: started, finished, clock_rate
+    real(real64) :: started, finished
     integer, allocatable :: calls_by_thread(:)
     real(real64) :: t, jac_error, solution_error, jac_seconds, solve_seconds
     real(real64), allocatable :: weights(:,:), amplitudes(:), rates(:), state(:), jac(:,:), solution(:,:)
@@ -90,20 +91,20 @@ program parallel_jacobian_benchmark
     end do
     if (jac_error > 1.0d-5) error stop "Jacobian accuracy check failed"
 
-    call system_clock(count_rate=clock_rate)
-    if (clock_rate <= 0) error stop "Wall clock is unavailable"
-    call system_clock(started)
+    started = benchmark_time()
     do run = 1, repetitions
         call model%compute_jacobian(t, state, jac)
     end do
-    call system_clock(finished)
-    jac_seconds = real(finished-started,real64) / real(clock_rate,real64) / real(repetitions,real64)
+    finished = benchmark_time()
+    if (.not.ieee_is_finite(finished-started) .or. finished < started) error stop "Invalid wall clock"
+    jac_seconds = (finished-started) / real(repetitions,real64)
 
     state = amplitudes
-    call system_clock(started)
+    started = benchmark_time()
     call integrator%solve(model, times, state)
-    call system_clock(finished)
-    solve_seconds = real(finished-started,real64) / real(clock_rate,real64)
+    finished = benchmark_time()
+    if (.not.ieee_is_finite(finished-started) .or. finished < started) error stop "Invalid wall clock"
+    solve_seconds = finished-started
     if (.not.integrator%get_integration_successful()) error stop "Integration failed"
     solution = integrator%get_solution()
     results = integrator%get_ode_results()

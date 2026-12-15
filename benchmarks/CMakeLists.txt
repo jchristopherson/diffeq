@@ -1,11 +1,19 @@
+find_package(OpenMP REQUIRED COMPONENTS Fortran)
+
+add_library(benchmark_clock STATIC benchmark_clock.f90)
+set_target_properties(benchmark_clock PROPERTIES
+    Fortran_MODULE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/benchmark_clock_mod)
+target_include_directories(benchmark_clock PUBLIC ${CMAKE_CURRENT_BINARY_DIR}/benchmark_clock_mod)
+target_link_libraries(benchmark_clock PUBLIC OpenMP::OpenMP_Fortran)
+
 add_executable(sparse_bdf_benchmark sparse_bdf_benchmark.f90)
-target_link_libraries(sparse_bdf_benchmark diffeq)
+target_link_libraries(sparse_bdf_benchmark diffeq benchmark_clock)
 add_executable(sparse_rosenbrock_benchmark sparse_rosenbrock_benchmark.f90)
-target_link_libraries(sparse_rosenbrock_benchmark diffeq)
+target_link_libraries(sparse_rosenbrock_benchmark diffeq benchmark_clock)
 add_executable(parallel_jacobian_benchmark parallel_jacobian_benchmark.f90)
-target_link_libraries(parallel_jacobian_benchmark diffeq)
+target_link_libraries(parallel_jacobian_benchmark diffeq benchmark_clock)
 add_executable(dense_solver_benchmark dense_solver_benchmark.f90)
-target_link_libraries(dense_solver_benchmark diffeq)
+target_link_libraries(dense_solver_benchmark diffeq benchmark_clock)
 add_executable(rosenbrock_order_benchmark rosenbrock_order_benchmark.f90)
 target_link_libraries(rosenbrock_order_benchmark diffeq)
 

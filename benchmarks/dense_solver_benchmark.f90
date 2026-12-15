@@ -1,6 +1,7 @@
 program dense_solver_benchmark
-    use iso_fortran_env, only : int64, real64
+    use iso_fortran_env, only : real64
     use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
+    use benchmark_clock, only : benchmark_time
     use diffeq, only : ode_integrator, ode_container, ode_results, adams, bdf, &
         runge_kutta_23, runge_kutta_45, runge_kutta_853, tsitouras_54, rosenbrock, &
         kennedy_carpenter_4, kennedy_carpenter_5, DIFFEQ_FULL_NEWTON_SOLVE, &
@@ -12,8 +13,8 @@ program dense_solver_benchmark
     real(real64), parameter :: transient_times(7) = [0.0d0, 0.005d0, 0.02d0, 0.5d0, 1.0d0, 1.5d0, 2.0d0]
     real(real64), parameter :: tolerance = 1.0d-7, error_limit = 1.0d-4
     integer :: n, repetitions, stat, i, j, run, output, max_reuse
-    integer(int64) :: started, finished, clock_rate
-    real(real64) :: seconds, max_error, error_time, output_error, jac_error, h, reuse_band, coupling_frequency
+    real(real64) :: started, finished, seconds, max_error, error_time, output_error, jac_error, h, reuse_band, &
+        coupling_frequency
     real(real64), allocatable :: weights(:,:), amplitudes(:), rates(:), initial(:), solution(:,:), times(:)
     real(real64), allocatable :: jac(:,:), state(:), perturbed(:), f0(:), f1(:)
     character(len=80) :: solver_name, problem, arg
@@ -156,19 +157,18 @@ program dense_solver_benchmark
     end do
     if (.not.ieee_is_finite(jac_error) .or. jac_error > 1.0d-5) error stop "Jacobian check failed"
 
-    call system_clock(count_rate=clock_rate)
-    if (clock_rate <= 0) error stop "Wall clock is unavailable"
     seconds = 0.0d0
     max_error = 0.0d0
     error_time = 0.0d0
     ! The first solve warms up the runtime and solver workspaces; it is not timed.
     do run = 0, repetitions
         call solver%clear_buffer()
-        if (run > 0) call system_clock(started)
+        if (run > 0) started = benchmark_time()
         call solver%solve(model, times, initial)
         if (run > 0) then
-            call system_clock(finished)
-            seconds = seconds + real(finished-started,real64)/real(clock_rate,real64)
+            finished = benchmark_time()
+            if (.not.ieee_is_finite(finished-started) .or. finished < started) error stop "Invalid wall clock"
+            seconds = seconds + finished-started
         end if
         if (.not.solver%get_integration_successful()) error stop "Integration failed"
         solution = solver%get_solution()
