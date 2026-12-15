@@ -1,18 +1,22 @@
 # Get Dependencies
 set(BUILD_TESTING OFF)
-find_package(fplot QUIET)
+include(FetchContent)
 
-if (fplot_FOUND)
-    set(fplot_LIBRARY fplot::fplot)
-else()
-    include(FetchContent)
-    FetchContent_Declare(
-        fplot
-        GIT_REPOSITORY "https://github.com/jchristopherson/fplot"
-    )
-    FetchContent_MakeAvailable(fplot)
-    set(fplot_LIBRARY fplot)
-endif()
+# Fortran .mod files are compiler-specific.  Do not mix an externally installed
+# dependency with the current compiler; build the example dependencies locally.
+set(collections_FOUND FALSE)
+set(fstring_FOUND FALSE)
+set(CMAKE_DISABLE_FIND_PACKAGE_collections TRUE)
+set(CMAKE_DISABLE_FIND_PACKAGE_fstring TRUE)
+set(_diffeq_parent_shared_libs ${BUILD_SHARED_LIBS})
+set(BUILD_SHARED_LIBS OFF)
+FetchContent_Declare(
+    fplot
+    GIT_REPOSITORY "https://github.com/jchristopherson/fplot"
+)
+FetchContent_MakeAvailable(fplot)
+set(BUILD_SHARED_LIBS ${_diffeq_parent_shared_libs})
+set(fplot_LIBRARY fplot)
 
 # Shared model module used by the examples.
 set(DIFFEQ_EXAMPLE_MODEL_MOD_DIR ${CMAKE_CURRENT_BINARY_DIR}/model_mod_files)

@@ -31,7 +31,7 @@ int main()
 {
     // Local Variables
     const double xmax = 50.0;
-    const int npts = 100;
+    enum { npts = 100 };
     const int nvars = 2;
     double x[npts];
     double ic[] = {2.0, 0.0};

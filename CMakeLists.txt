@@ -6,7 +6,7 @@ project(
     VERSION 3.5.0
 )
 set(CMAKE_Fortran_STANDARD 2018)
-set(CMAKE_Fortran_STNADARD_REQUIRED TRUE)
+set(CMAKE_Fortran_STANDARD_REQUIRED TRUE)
 
 # Confgiure everything
 add_subdirectory(configure)
