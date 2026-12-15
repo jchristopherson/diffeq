@@ -69,6 +69,20 @@
                 "BUILD_SHARED_LIBS": "OFF",
                 "BUILD_DIFFEQ_BENCHMARKS": "ON"
             }
+        },
+        {
+            "name": "ifx-debug-shared",
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/build/ifx-debug-shared",
+            "cacheVariables": 
+            {
+                "CMAKE_C_COMPILER": "cl",
+                "CMAKE_Fortran_COMPILER": "ifx",
+                "CMAKE_BUILD_TYPE": "Debug",
+                "BUILD_SHARED_LIBS": "ON",
+                "BUILD_DIFFEQ_EXAMPLES": "ON",
+                "BUILD_TESTING": "ON"
+            }
         }
     ]
 }
