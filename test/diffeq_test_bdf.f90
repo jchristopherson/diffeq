@@ -575,6 +575,12 @@ function test_sparse_solver_workspace() result(rst)
     call pgmres_solve(matrix, factors, ju2, rhs2, reference, im=2, &
         tol=sqrt(epsilon(1.0d0)), maxits=200, flag=reference_flag)
     call work%solve_prepared(rhs2, x2, flag)
+    print *, "workspace output, finite:", x2, all(ieee_is_finite(x2))
+    print *, "workspace scaled residual:", 1.0d0 - x2 / huge(1.0d0)
+    if (allocated(reference)) then
+        print *, "reference output, finite:", reference, all(ieee_is_finite(reference))
+        print *, "reference scaled residual:", 1.0d0 - reference / huge(1.0d0)
+    end if
     call check(flag == reference_flag, "large right-hand side status matches reference")
     if (flag /= reference_flag) print *, "workspace status, reference status:", flag, reference_flag
     matrix = create_csr_matrix(2, 2, [1,1,2], [1,2,2], [1.0d0, 1.0d0, 1.0d0])

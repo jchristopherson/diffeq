@@ -283,6 +283,11 @@ subroutine sparse_solve_prepared(this, b, x, flag, applications, tolerance)
             im=min(n,50), tol=solve_tolerance, maxits=200, flag=ierr, info=info)
     end if
     if (present(applications)) applications = info%preconditioner_applications
+    if (maxval(abs(b)) == huge(1.0d0)) then
+        print *, "GMRES status, backend status:", ierr, info%backend_status
+        print *, "GMRES RHS finite, norm finite:", all(ieee_is_finite(b)), ieee_is_finite(norm2(b))
+        if (allocated(solution)) print *, "GMRES output:", solution
+    end if
     if (ierr == LA_INVALID_OPERATION_ERROR .or. info%backend_status /= 0) ierr = LA_CONVERGENCE_ERROR
     if (ierr == LA_INVALID_INPUT_ERROR) then
         if (.not.ieee_is_finite(norm2(b))) ierr = LA_CONVERGENCE_ERROR
