@@ -73,10 +73,10 @@ if (NOT linalg_FOUND)
         GIT_TAG "v4.0.4"
         GIT_REPOSITORY "https://github.com/jchristopherson/linalg"
     )
-    set(_diffeq_parent_shared_libs ${BUILD_SHARED_LIBS})
-    set(BUILD_SHARED_LIBS OFF)
+    set(_diffeq_build_testing ${BUILD_TESTING})
+    set(BUILD_TESTING OFF)
     FetchContent_MakeAvailable(linalg)
-    set(BUILD_SHARED_LIBS ${_diffeq_parent_shared_libs})
+    set(BUILD_TESTING ${_diffeq_build_testing})
     set(LINALG_LIBRARIES linalg)
     set(BUILD_LINALG TRUE)
 else()
