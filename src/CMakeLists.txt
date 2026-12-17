@@ -69,7 +69,7 @@ option(DIFFEQ_ENABLE_MKL_PARDISO "Enable the optional linalg PARDISO backend" OF
 if (DIFFEQ_ENABLE_MKL_PARDISO)
     set(LINALG_ENABLE_MKL_PARDISO ON)
 endif()
-find_package(linalg 4.1.0 QUIET)
+find_package(linalg 4.1 QUIET)
 if (NOT linalg_FOUND)
     message(STATUS "LINALG could not be found.  A reference version will be employed.")
     FetchContent_Declare(
