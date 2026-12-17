@@ -23,22 +23,62 @@ $$
 
 When no mass matrix is supplied, $M$ is the identity. The iteration matrix does not require $M$ to be inverted, so `bdf` can solve regular index-1 DAEs with singular mass matrices. Initial conditions should satisfy the algebraic constraints. For a state-dependent mass matrix, the iteration matrix neglects derivatives of the mass matrix; this can affect Newton convergence.
 
-The dense path can use a supplied Jacobian, automatic differentiation, or finite differences. Supplying a sparse Jacobian selects the sparse Newton path, which uses CSR matrices and an ILUT-preconditioned GMRES solve. Sparse Jacobians must currently be provided by the user; automatic sparse Jacobian construction is not yet available. A mass matrix used with the sparse path must also be supplied as a sparse matrix.
+The dense path can use a supplied Jacobian, automatic differentiation, or finite differences. Supplying a sparse Jacobian selects the sparse Newton path, which uses CSR matrices and sparse direct LU by default. Sparse Jacobians must currently be provided by the user; automatic sparse Jacobian construction is not yet available. A mass matrix used with the sparse path must also be supplied as a sparse matrix.
+
+#### Sparse linear solver selection
+
+Both `bdf` and `rosenbrock` provide `set_sparse_solver` and
+`get_sparse_solver`. The constants are exported by `diffeq`:
+
+| Selection | Method |
+|---|---|
+| `DIFFEQ_SPARSE_DIRECT` | Native general pivoted sparse LU (default). |
+| `DIFFEQ_SPARSE_GMRES_ILUT` | Restarted GMRES with ILUT preconditioning. |
+| `DIFFEQ_SPARSE_GMRES_AMG` | Restarted GMRES with scalar smoothed-aggregation AMG. |
+| `DIFFEQ_SPARSE_PARDISO` | Optional oneMKL PARDISO general sparse solver. |
+
+```fortran
+use diffeq
+type(bdf) :: integrator
+call integrator%set_sparse_solver(DIFFEQ_SPARSE_GMRES_ILUT)
+call integrator%set_sparse_gmres_tolerance(1.0d-10)
+```
+
+Changing iterative settings or assigning a custom Rosenbrock preconditioner
+does not select GMRES; choose it explicitly. A custom preconditioner overrides
+the selected built-in GMRES preconditioner until cleared. Direct solves do not
+use the GMRES, ILUT, adaptive-tolerance, or preconditioner-reuse controls.
+Switching solvers invalidates retained factors. Sparse direct solvers have no
+dense rank-revealing fallback and may require substantial memory due to fill.
+
+AMG requires the **iteration matrix**, not merely the Jacobian or mass
+matrix, to be symmetric positive definite at every setup. This is the caller's
+responsibility; linalg's checks do not prove it. In particular, reverse-time
+integration or a singular mass matrix can violate the requirement.
+
+PARDISO is opt-in at build time: configure CMake with
+`-DDIFFEQ_ENABLE_MKL_PARDISO=ON`. The fetched linalg is built with PARDISO;
+an installed linalg must itself have been built with
+`LINALG_ENABLE_MKL_PARDISO=ON`. Linalg 4.1 requires 64-bit Windows or Linux,
+Intel Fortran, Intel OpenMP and oneMKL, including its runtime libraries.
+PARDISO is not available in the fpm build. Selecting it in a build without
+support stops with an explicit error. PARDISO handles alias when enclosing
+integrators are copied; do not copy an integrator while its PARDISO factors
+are live. See linalg's PARDISO documentation for threading and lifetime details.
 
 #### Newton corrector schemes
 
 The default is `DIFFEQ_MODIFIED_NEWTON_SOLVE`. At the start of each corrector it reuses the iteration matrix and factors from the last converged modified Newton step when the step size is within a relative band of the step at which they were built (`set_jacobian_step_band`, default 0.3), the order is unchanged, and fewer than `set_jacobian_max_reuse` steps (default 20) have reused them. Otherwise it builds a new matrix. Within a corrector, if the residual fails to decrease by the refactor ratio, the matrix is rebuilt at the current iterate. Reuse changes only the convergence rate, not the solution, because the residual is always evaluated at the current step size. If modified Newton does not converge, full Newton restarts from the predictor and rebuilds the matrix at every iteration.
 
-For sparse solves, each matrix rebuild also prepares an owned CSR operator and
-ILUT preconditioner. Both are reused by GMRES while that iteration matrix is
-retained, including across modified-Newton steps; the preconditioner remains
-fixed within each GMRES solve. Preparing these adapters holds an additional
-copy of the CSR matrix and ILUT factors.
+For sparse solves, each matrix rebuild prepares direct factors or a CSR operator
+and selected GMRES preconditioner. These are reused while the iteration matrix
+is retained, including across modified-Newton steps. A GMRES preconditioner
+remains fixed during each solve.
 
-LINALG 4.0.4 chooses parallel ILUT triangular levels based on estimated work.
+LINALG chooses parallel ILUT triangular levels based on estimated work.
 Use `set_sparse_parallel_work` to change its minimum work threshold and
 `get_sparse_parallel_work` to read it. The default comes from LINALG (262144
-in v4.0.4); zero disables the work threshold but retains LINALG's minimum
+in v4.1.0); zero disables the work threshold but retains LINALG's minimum
 level-width and runtime checks. Changing the threshold invalidates retained
 sparse Newton factors. Negative values are rejected.
 
@@ -54,7 +94,7 @@ check accuracy and total solve time on the actual problem.
 Two additional sparse controls are disabled by default:
 
 - `set_sparse_preconditioner_reuse(.true.)` permits modified Newton to retain
-  ILUT factors when its iteration matrix is rebuilt. The operator is updated
+  the preconditioner when its iteration matrix is rebuilt. The operator is updated
   for the new matrix, and the preconditioner stays fixed during each GMRES
   solve. A GMRES convergence failure with reused factors is retried once with
   fresh factors; after a successful solve, factors are refreshed if applications

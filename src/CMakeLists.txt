@@ -65,12 +65,16 @@ else()
     set(BUILD_AUTODIFF FALSE)
 endif()
 
-find_package(linalg 4.0.4 QUIET)
+option(DIFFEQ_ENABLE_MKL_PARDISO "Enable the optional linalg PARDISO backend" OFF)
+if (DIFFEQ_ENABLE_MKL_PARDISO)
+    set(LINALG_ENABLE_MKL_PARDISO ON)
+endif()
+find_package(linalg 4.1.0 QUIET)
 if (NOT linalg_FOUND)
     message(STATUS "LINALG could not be found.  A reference version will be employed.")
     FetchContent_Declare(
         linalg
-        GIT_TAG "v4.0.4"
+        GIT_TAG "v4.1.0"
         GIT_REPOSITORY "https://github.com/jchristopherson/linalg"
     )
     set(_diffeq_build_testing ${BUILD_TESTING})
@@ -86,6 +90,10 @@ endif()
 
 # Build
 add_library(${PROJECT_NAME} ${DIFFEQ_SOURCES})
+set_source_files_properties(${dir}/diffeq_sparse_workspace.f90 PROPERTIES Fortran_PREPROCESS ON)
+if (DIFFEQ_ENABLE_MKL_PARDISO)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE DIFFEQ_HAVE_MKL_PARDISO)
+endif()
 target_link_libraries(
     ${PROJECT_NAME}
     PUBLIC

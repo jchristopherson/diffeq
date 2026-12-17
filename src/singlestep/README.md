@@ -47,9 +47,11 @@ is rejected. If both mass representations are available, the one matching the
 selected Jacobian representation is used. Sparse singular mass matrices may
 represent regular index-1 DAEs; consistent initial states are required.
 
-The sparse path uses restarted GMRES with ILUT preconditioning by default. It
-has no dense QR fallback: failures are reported through `err`, or stop execution
-if `err` is omitted. As with BDF, `set_sparse_parallel_work`,
+The sparse path uses native sparse direct LU by default. See
+[sparse linear solver selection](../multistep/README.md#sparse-linear-solver-selection)
+for GMRES/ILUT, GMRES/AMG and optional PARDISO choices and their requirements.
+It has no dense QR fallback: failures are reported through `err`, or stop execution
+if `err` is omitted. When GMRES is selected, `set_sparse_parallel_work`,
 `set_sparse_ilu_drop_tolerance`, and `set_sparse_gmres_tolerance` configure
 ILUT parallel work, dropping, and the relative GMRES residual tolerance.
 The defaults are LINALG's parallel threshold, machine epsilon, and the square
@@ -63,7 +65,7 @@ when the matrix changes, while updating the operator for every step attempt.
 It is disabled by default. A failed GMRES solve with a reused preconditioner
 is retried with a fresh one; excessive applications trigger a refresh between
 solves. The Jacobian itself is still refreshed after every accepted step.
-Reuse applies to user preconditioners as well as ILUT, and can affect runtime
+Reuse applies to user preconditioners, ILUT and AMG, and can affect runtime
 and numerical results. Check both accuracy and performance.
 
 For a custom preconditioner, extend the public `sparse_preconditioner` type
@@ -85,12 +87,13 @@ type(rosenbrock) :: integrator
 model%sparse_jacobian => my_csr_jacobian
 model%sparse_mass_matrix => my_constant_csr_mass  ! optional
 call integrator%set_sparse_preconditioner(preconditioner)
+call integrator%set_sparse_solver(DIFFEQ_SPARSE_GMRES_ILUT)
 call integrator%solve(model, times, initial)
-call integrator%clear_sparse_preconditioner()      ! restore ILUT
+call integrator%clear_sparse_preconditioner()      ! restore the built-in preconditioner
 ```
 
-The matrix-factorization statistic counts ILUT factorizations, not custom
-preconditioner setup calls. This interface is available through the Fortran
+The matrix-factorization statistic counts direct and built-in preconditioner
+factorizations, not custom preconditioner setup calls. This interface is available through the Fortran
 API; the C API does not expose sparse callbacks or custom preconditioners.
 
 #### `kennedy_carpenter_4` and `kennedy_carpenter_5`

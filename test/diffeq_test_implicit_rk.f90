@@ -483,6 +483,7 @@ function test_ggl_sparse_multiple_constraints() result(rst)
     logical :: rst
     type(ggl_container) :: dense_model, sparse_model
     real(real64) :: dense_state(10), sparse_state(10), dense_rhs(10), sparse_rhs(10)
+    integer :: method
 
     call dense_model%initialize(3, 2, alpha = 2.0d0, beta = 3.0d0)
     dense_model%fcn => ggl_three_force
@@ -495,16 +496,24 @@ function test_ggl_sparse_multiple_constraints() result(rst)
     sparse_model%sparse_mass_matrix => ggl_three_sparse_mass
     dense_state = [0.1d0, -0.2d0, 1.0d0, 0.3d0, -0.1d0, 0.2d0, &
         0.0d0, 0.0d0, 0.0d0, 0.0d0]
-    sparse_state = dense_state
     call dense_model%initialize_multipliers(0.0d0, dense_state)
-    call sparse_model%initialize_multipliers(0.0d0, sparse_state)
     call dense_model%compute_rhs(0.0d0, dense_state, dense_rhs, err=callback_err)
     if (callback_err%error_flag /= 0) error stop callback_err%error_flag
-    call sparse_model%compute_rhs(0.0d0, sparse_state, sparse_rhs, err=callback_err)
-    if (callback_err%error_flag /= 0) error stop callback_err%error_flag
-    rst = maxval(abs(sparse_state - dense_state)) < 1.0d-10
-    rst = rst .and. maxval(abs(sparse_rhs - dense_rhs)) < 1.0d-10
-    rst = rst .and. maxval(abs(sparse_rhs(7:10))) < 1.0d-10
+    rst = sparse_model%get_sparse_solver() == DIFFEQ_SPARSE_DIRECT
+    call sparse_model%set_sparse_gmres_tolerance(1.0d-12)
+    call sparse_model%set_sparse_ilu_drop_tolerance(0.01d0)
+    call sparse_model%set_sparse_parallel_work(0)
+    do method = DIFFEQ_SPARSE_DIRECT, DIFFEQ_SPARSE_GMRES_AMG
+        call sparse_model%set_sparse_solver(method)
+        sparse_state = dense_state
+        sparse_state(7:10) = 0.0d0
+        call sparse_model%initialize_multipliers(0.0d0, sparse_state)
+        call sparse_model%compute_rhs(0.0d0, sparse_state, sparse_rhs, err=callback_err)
+        if (callback_err%error_flag /= 0) error stop callback_err%error_flag
+        rst = rst .and. maxval(abs(sparse_state - dense_state)) < 1.0d-10
+        rst = rst .and. maxval(abs(sparse_rhs - dense_rhs)) < 1.0d-10
+        rst = rst .and. maxval(abs(sparse_rhs(7:10))) < 1.0d-10
+    end do
     if (.not.rst) print *, "TEST FAILED: test_ggl_sparse_multiple_constraints"
 end function
 
@@ -525,6 +534,7 @@ function test_ggl_workspace_reuse() result(rst)
         if (scenario == 2) then
             nullify(model%mass_matrix)
             model%sparse_mass_matrix => ggl_test_sparse_mass
+            call model%set_sparse_solver(DIFFEQ_SPARSE_GMRES_AMG)
         end if
         state = [1.51d0, 0.1d0, 0.01d0, 0.2d0, 0.0d0, 0.0d0]
         call model%initialize_multipliers(0.0d0, state, args)

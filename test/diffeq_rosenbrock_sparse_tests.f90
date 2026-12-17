@@ -243,6 +243,7 @@ program diffeq_rosenbrock_sparse_tests
     use diffeq_errors, only : DIFFEQ_INVALID_OPERATION_ERROR, DIFFEQ_MATRIX_SIZE_ERROR, DIFFEQ_CONVERGENCE_ERROR
     implicit none
     type(rosenbrock) :: solver
+    type(bdf) :: bdf_solver
     type(ode_container) :: model
     type(ode_callback_error) :: status
     type(ode_results) :: results
@@ -250,8 +251,30 @@ program diffeq_rosenbrock_sparse_tests
     real(real64), allocatable :: sol(:,:), initial(:)
     real(real64) :: errors(3), y(1), f(1), yn(1), fn(1), yerr(1), stages(1,6), h, t, pi, lambda
     integer :: i, j, n, setups
+    character(len=16) :: test_mode
 
     model%fcn => decay_rhs
+    call get_command_argument(1, test_mode)
+    if (trim(test_mode) == "pardiso") then
+        model%sparse_jacobian => decay_sparse_jac
+        call solver%set_sparse_solver(DIFFEQ_SPARSE_PARDISO)
+        call solver%set_absolute_tolerance(1.0d-9)
+        call solver%set_relative_tolerance(1.0d-9)
+        call solver%solve(model, [0.0d0, 0.1d0], [1.0d0, 1.0d0], err=status)
+        call require(status%error_flag == 0, "PARDISO Rosenbrock solve")
+        sol = solver%get_solution()
+        call require(maxval(abs(sol(size(sol,1),2:3) - [exp(-0.1d0), exp(-0.2d0)])) < 1.0d-7, &
+            "PARDISO Rosenbrock accuracy")
+        call bdf_solver%set_sparse_solver(DIFFEQ_SPARSE_PARDISO)
+        call bdf_solver%set_absolute_tolerance(1.0d-9)
+        call bdf_solver%set_relative_tolerance(1.0d-9)
+        call bdf_solver%solve(model, [0.0d0, 0.1d0], [1.0d0, 1.0d0], err=status)
+        call require(status%error_flag == 0, "PARDISO BDF solve")
+        sol = bdf_solver%get_solution()
+        call require(maxval(abs(sol(size(sol,1),2:3) - [exp(-0.1d0), exp(-0.2d0)])) < 1.0d-7, &
+            "PARDISO BDF accuracy")
+        stop
+    end if
     model%jacobian => decay_dense_jac
     call solver%set_absolute_tolerance(1.0d-9)
     call solver%set_relative_tolerance(1.0d-9)
@@ -264,6 +287,7 @@ program diffeq_rosenbrock_sparse_tests
     model%sparse_jacobian => decay_sparse_jac
     call solver%set_sparse_gmres_tolerance(1.0d-12)
     call solver%set_sparse_preconditioner_reuse(.true.)
+    call require(solver%get_sparse_solver() == DIFFEQ_SPARSE_DIRECT, "direct remains default")
     call solver%clear_buffer()
     call solver%solve(model, [0.0d0, 1.0d0], [1.0d0, 1.0d0], err=status)
     call require(status%error_flag == 0, "sparse decay")
@@ -275,6 +299,18 @@ program diffeq_rosenbrock_sparse_tests
     sol = solver%get_solution()
     call require(maxval(abs(sol(size(sol,1),2:3) - 1.0d0)) < 1.0d-7, "reverse accuracy")
 
+    call solver%set_sparse_preconditioner(preconditioner)
+    call solver%clear_buffer()
+    call solver%solve(model, [0.0d0, 0.1d0], [1.0d0, 1.0d0], err=status)
+    call require(status%error_flag == 0 .and. preconditioner%setups == 0, "custom setup does not select GMRES")
+    call solver%clear_sparse_preconditioner()
+    call solver%set_sparse_solver(DIFFEQ_SPARSE_GMRES_AMG)
+    call solver%clear_buffer()
+    call solver%solve(model, [0.0d0, 0.1d0], [1.0d0, 1.0d0], err=status)
+    call require(status%error_flag == 0, "AMG sparse solve")
+    sol = solver%get_solution()
+    call require(maxval(abs(sol(size(sol,1),2:3) - [exp(-0.1d0), exp(-0.2d0)])) < 1.0d-7, "AMG accuracy")
+    call solver%set_sparse_solver(DIFFEQ_SPARSE_GMRES_ILUT)
     call solver%set_sparse_preconditioner(preconditioner)
     call solver%clear_buffer()
     call solver%solve(model, [0.0d0, 1.0d0], [1.0d0, 1.0d0], err=status)

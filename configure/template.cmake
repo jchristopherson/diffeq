@@ -1,7 +1,7 @@
 @PACKAGE_INIT@
 
 include(CMakeFindDependencyMacro)
-find_dependency(linalg 4.0.4 REQUIRED)
+find_dependency(linalg 4.1.0 REQUIRED)
 find_dependency(OpenMP REQUIRED COMPONENTS Fortran)
 find_dependency(autodiff 1.1 CONFIG REQUIRED)
 

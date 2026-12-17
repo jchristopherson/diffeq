@@ -55,7 +55,7 @@ module diffeq_rosenbrock
         !! Rosenbrock-specific controller rather than the inherited PI
         !! controller. Dense iteration matrices use pivoted LU with a
         !! rank-revealing QR fallback. A supplied sparse Jacobian selects CSR
-        !! GMRES with ILUT by default; a sparse mass matrix must be constant
+        !! direct LU by default; a sparse mass matrix must be constant
         !! in both x and y. Sparse systems have no rank-revealing fallback.
         real(real64), private, allocatable, dimension(:,:) :: jac
             ! The Jacobian matrix.
@@ -110,14 +110,18 @@ module diffeq_rosenbrock
             !! Gets the GMRES relative residual tolerance.
         procedure, public :: set_sparse_gmres_tolerance => rbrk_set_sparse_gmres_tolerance
             !! Sets the GMRES relative residual tolerance, in [epsilon, 1).
+        procedure, public :: get_sparse_solver => rbrk_get_sparse_solver
+            !! Gets the sparse linear solver selection.
+        procedure, public :: set_sparse_solver => rbrk_set_sparse_solver
+            !! Selects sparse direct, GMRES/ILUT, GMRES/AMG, or optional PARDISO.
         procedure, public :: get_sparse_preconditioner_reuse => rbrk_get_sparse_preconditioner_reuse
             !! Gets whether preconditioners can be reused across matrix changes.
         procedure, public :: set_sparse_preconditioner_reuse => rbrk_set_sparse_preconditioner_reuse
             !! Enables or disables reuse across matrix changes; disabled by default.
         procedure, public :: set_sparse_preconditioner => rbrk_set_sparse_preconditioner
-            !! Borrows a user-owned sparse preconditioner instead of ILUT.
+            !! Borrows a user-owned sparse GMRES preconditioner.
         procedure, public :: clear_sparse_preconditioner => rbrk_clear_sparse_preconditioner
-            !! Restores ILUT and releases the borrowed preconditioner.
+            !! Restores the selected built-in GMRES preconditioner.
         procedure, public :: pre_step_action => rbrk_form_matrix
             !! Constructs the system matrix.
         procedure, public :: attempt_step => rbrk_attempt_step
@@ -305,7 +309,8 @@ subroutine rbrk_form_matrix(this, prevs, sys, h, x, y, f, args, err)
 
     ! Factor the equations
     if (sparse) then
-        if (this%m_reuseSparsePreconditioner .and. this%m_sparsePreconditionerReady) then
+        if (this%m_sparseLinear%is_iterative() .and. this%m_reuseSparsePreconditioner .and. &
+            this%m_sparsePreconditionerReady) then
             call this%m_sparseLinear%prepare_matrix(this%m_sparseA, flag)
             this%m_sparsePreconditionerStale = flag == LA_NO_ERROR
         else
@@ -532,7 +537,9 @@ subroutine rbrk_factor_sparse(this, flag)
     this%m_sparsePreconditionerReady = flag == LA_NO_ERROR
     this%m_sparsePreconditionerStale = .false.
     this%m_sparseReferenceApplications = 0
-    if (flag == LA_NO_ERROR .and. .not.this%m_customPreconditioner) call this%log_matrix_factorization()
+    if (flag == LA_NO_ERROR .and. &
+        (.not.this%m_customPreconditioner .or. .not.this%m_sparseLinear%is_iterative())) &
+        call this%log_matrix_factorization()
 end subroutine
 
 subroutine rbrk_solve_stage(this, result, err)
@@ -696,6 +703,19 @@ pure function rbrk_get_sparse_parallel_work(this) result(value)
     value = this%m_sparseLinear%get_min_parallel_work()
 end function
 
+pure function rbrk_get_sparse_solver(this) result(value)
+    class(rosenbrock), intent(in) :: this
+    integer :: value
+    value = this%m_sparseLinear%get_solver()
+end function
+
+subroutine rbrk_set_sparse_solver(this, value)
+    class(rosenbrock), intent(inout) :: this
+    integer, intent(in) :: value
+    call this%m_sparseLinear%set_solver(value)
+    this%m_sparsePreconditionerReady = .false.
+end subroutine
+
 subroutine rbrk_set_sparse_parallel_work(this, value)
     class(rosenbrock), intent(inout) :: this
     integer, intent(in) :: value
@@ -751,7 +771,7 @@ subroutine rbrk_set_sparse_preconditioner(this, preconditioner)
 end subroutine
 
 subroutine rbrk_clear_sparse_preconditioner(this)
-    !! Restores the default ILUT preconditioner.
+    !! Restores the selected built-in GMRES preconditioner.
     class(rosenbrock), intent(inout) :: this
     call this%m_sparseLinear%clear_preconditioner()
     this%m_customPreconditioner = .false.

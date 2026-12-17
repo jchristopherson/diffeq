@@ -16,9 +16,13 @@ source-form = "default"
 implicit-external = true
 
 [dependencies]
-linalg = { git = "https://github.com/jchristopherson/linalg", tag = "v4.0.4" }
+linalg = { git = "https://github.com/jchristopherson/linalg", tag = "v4.1.0" }
 autodiff = { git = "https://github.com/jchristopherson/autodiff" }
 openmp = "*"
+
+[preprocess]
+[preprocess.cpp]
+suffixes = ["f90"]
 
 [dev-dependencies]
 fortran_test_helper = { git = "https://github.com/jchristopherson/fortran_test_helper" }

@@ -79,6 +79,9 @@ add_test(NAME diffeq_event_tests COMMAND $<TARGET_FILE:diffeq_event_tests>)
 add_executable(diffeq_rosenbrock_sparse_tests diffeq_rosenbrock_sparse_tests.f90)
 target_link_libraries(diffeq_rosenbrock_sparse_tests diffeq)
 add_test(NAME diffeq_rosenbrock_sparse_tests COMMAND $<TARGET_FILE:diffeq_rosenbrock_sparse_tests>)
+if (DIFFEQ_ENABLE_MKL_PARDISO)
+    add_test(NAME diffeq_pardiso_sparse_tests COMMAND $<TARGET_FILE:diffeq_rosenbrock_sparse_tests> pardiso)
+endif()
 foreach(error_case neqn equal_bounds y2_size y_size bracket_size bracket_index
     omitted_direct omitted_single omitted_multi)
     add_test(
@@ -91,7 +94,7 @@ endforeach()
 foreach(error_case missing_ode short_grid step_limit tolerance_size
     small_step_singlestep small_step_rosenbrock small_step_multistep
     small_step_estimate small_step_rosenbrock_estimate
-    bdf_step_exhaustion bdf_negative_parallel_work bdf_negative_ilu_drop bdf_nan_ilu_drop
+    bdf_step_exhaustion bdf_negative_parallel_work bdf_invalid_sparse_solver bdf_negative_ilu_drop bdf_nan_ilu_drop
     bdf_small_gmres_tol bdf_large_gmres_tol bdf_nan_gmres_tol adams_step_exhaustion
     kc_newton_step_limit kc_newton_tolerance
     ggl_dimensions ggl_gains ggl_state_size ggl_rhs_size ggl_matrix_size
@@ -105,6 +108,10 @@ foreach(error_case missing_ode short_grid step_limit tolerance_size
     )
     set_tests_properties(diffeq_error_${error_case} PROPERTIES WILL_FAIL TRUE)
 endforeach()
+if (NOT DIFFEQ_ENABLE_MKL_PARDISO)
+    add_test(NAME diffeq_error_bdf_unavailable_pardiso COMMAND $<TARGET_FILE:diffeq_error_tests> bdf_unavailable_pardiso)
+    set_tests_properties(diffeq_error_bdf_unavailable_pardiso PROPERTIES WILL_FAIL TRUE)
+endif()
 
 add_executable(diffeq_container_tests diffeq_container_tests.f90)
 target_link_libraries(diffeq_container_tests diffeq)

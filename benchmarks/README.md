@@ -55,8 +55,8 @@ $bin = ".\benchmarks\compiler-gfortran\benchmarks"
 | Program | Arguments and purpose |
 |---|---|
 | [dense_solver_benchmark.f90](dense_solver_benchmark.f90) | `[solver [problem [states [repetitions [reuses [band]]]]]]`; defaults `bdf-modified stiff 64 5`. States: 4--512. `reuses` and `band` are nonnegative BDF-only cross-step reuse controls. |
-| [sparse_bdf_benchmark.f90](sparse_bdf_benchmark.f90) | `[grid [reuses [band [work [drop [gmres_tol [reuse_ilu [adaptive]]]]]]]]`; grid 4--160, default 80; final two flags are 0 or 1. Unspecified controls use solver defaults. |
-| [sparse_rosenbrock_benchmark.f90](sparse_rosenbrock_benchmark.f90) | `[grid [drop [gmres_tol [reuse_ilu]]]]`; grid 4--160, default 80; reuse is 0 or 1 and defaults to 0. |
+| [sparse_bdf_benchmark.f90](sparse_bdf_benchmark.f90) | `[grid [reuses [band [work [drop [gmres_tol [reuse_ilu [adaptive [solver]]]]]]]]]`; grid 4--160, default 80; reuse and adaptive flags are 0 or 1. |
+| [sparse_rosenbrock_benchmark.f90](sparse_rosenbrock_benchmark.f90) | `[grid [drop [gmres_tol [reuse_ilu [solver]]]]]`; grid 4--160, default 80; reuse is 0 or 1 and defaults to 0. |
 | [parallel_jacobian_benchmark.f90](parallel_jacobian_benchmark.f90) | `[states [threads [repetitions [fd\|ad]]]]`; defaults `256 1 10 fd`. States: 4--1024; threads: 1--states. Reports both Jacobian and BDF-solve times. |
 | [rosenbrock_order_benchmark.f90](rosenbrock_order_benchmark.f90) | No arguments. Fixed-step convergence check, not a timing benchmark. |
 
@@ -68,6 +68,35 @@ finite-difference Jacobians. The midpoint variants enable auxiliary dense
 output. See the [archived studies](historical-studies.md) for problem
 equations and earlier investigations; historical instructions and results
 may be outdated.
+
+The sparse benchmarks accept `direct`, `ilut`, `amg`, or `pardiso` as the
+last argument. They explicitly default to `ilut` to preserve historical
+comparisons, unlike the library's direct-solver default. AMG requires an SPD
+iteration matrix; PARDISO requires an enabled PARDISO build. Iterative-only
+controls have no effect on direct solves.
+
+### Exploratory sparse solver comparison
+
+One process run per method on the 40-by-40 heat problem (1,600 equations),
+GNU Fortran 16.1 Release, LINALG 4.1.0, OpenBLAS, and one OpenMP/BLAS thread
+gave the following solve times. Both GMRES methods used tolerance `1e-8`;
+ILUT used drop tolerance `0.01`. Preconditioner reuse and adaptive GMRES were
+disabled. All runs passed the benchmark's `2e-4` accuracy check. These single
+runs do not establish a general ranking; repeat and profile on the target
+problem, especially because sparse LU fill can increase memory and runtime.
+
+| Method | BDF (s) | Rosenbrock (s) |
+|---|---:|---:|
+| Native direct LU | 0.252 | 0.376 |
+| GMRES/ILUT | 0.076 | 0.089 |
+| GMRES/AMG | 0.173 | 0.180 |
+
+```powershell
+foreach ($method in "direct", "ilut", "amg") {
+    & "$bin\sparse_bdf_benchmark.exe" 40 20 0.3 262144 0.01 1e-8 0 0 $method
+    & "$bin\sparse_rosenbrock_benchmark.exe" 40 0.01 1e-8 0 $method
+}
+```
 
 Timed programs select the finer reported resolution of `system_clock` and
 OpenMP's wall clock. Dense timing includes integration and requested
@@ -161,7 +190,7 @@ performance on nonlinear models, DAEs, or other sparsity patterns.
 ### Sparse ILUT reuse and adaptive GMRES
 
 With the same 80-by-80 problem and default ILUT/GMRES tolerances, the two
-last BDF flags select ILUT reuse after matrix changes and adaptive GMRES.
+reuse and adaptive BDF flags select ILUT reuse after matrix changes and adaptive GMRES.
 Rosenbrock supports the ILUT reuse flag, not adaptive GMRES. Each entry is
 the median of three single-solve processes per compiler.
 

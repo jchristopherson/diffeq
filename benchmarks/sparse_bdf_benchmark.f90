@@ -2,7 +2,8 @@ program sparse_bdf_benchmark
     use iso_fortran_env, only : real64
     use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
     use benchmark_clock, only : benchmark_time
-    use diffeq, only : bdf, ode_container, ode_results
+    use diffeq, only : bdf, ode_container, ode_results, DIFFEQ_SPARSE_DIRECT, DIFFEQ_SPARSE_GMRES_ILUT, &
+        DIFFEQ_SPARSE_GMRES_AMG, DIFFEQ_SPARSE_PARDISO
     use linalg, only : csr_matrix, create_csr_matrix
     implicit none
 
@@ -13,7 +14,7 @@ program sparse_bdf_benchmark
     real(real64) :: start, finish
     real(real64) :: dx, rate, band, drop, linear_tol, x, y, lambda1, lambda2, expected, max_error
     real(real64), allocatable :: initial(:), solution(:,:)
-    character(len=80) :: arg
+    character(len=80) :: arg, method
     type(bdf) :: integrator
     type(ode_container) :: model
     type(ode_results) :: results
@@ -26,8 +27,8 @@ program sparse_bdf_benchmark
     linear_tol = integrator%get_sparse_gmres_tolerance()
     reuse_ilu = 0
     adaptive = 0
-    if (command_argument_count() > 8) &
-        error stop "Usage: sparse_bdf_benchmark [grid [reuses [band [work [drop [gmres_tol [reuse_ilu [adaptive]]]]]]]]"
+    method = "ilut"
+    if (command_argument_count() > 9) error stop "Too many arguments"
     if (command_argument_count() >= 1) then
         call get_command_argument(1, arg)
         read(arg, *, iostat=stat) grid
@@ -79,6 +80,7 @@ program sparse_bdf_benchmark
         if (stat /= 0) error stop "Invalid adaptive GMRES flag"
     end if
     if (adaptive /= 0 .and. adaptive /= 1) error stop "Adaptive GMRES flag must be 0 or 1"
+    if (command_argument_count() >= 9) call get_command_argument(9, method)
 
     n = grid * grid
     dx = 1.0d0 / (grid + 1)
@@ -103,6 +105,18 @@ program sparse_bdf_benchmark
     call integrator%set_sparse_gmres_tolerance(linear_tol)
     call integrator%set_sparse_preconditioner_reuse(reuse_ilu == 1)
     call integrator%set_sparse_adaptive_gmres(adaptive == 1)
+    select case (trim(method))
+    case ("direct")
+        call integrator%set_sparse_solver(DIFFEQ_SPARSE_DIRECT)
+    case ("ilut")
+        call integrator%set_sparse_solver(DIFFEQ_SPARSE_GMRES_ILUT)
+    case ("amg")
+        call integrator%set_sparse_solver(DIFFEQ_SPARSE_GMRES_AMG)
+    case ("pardiso")
+        call integrator%set_sparse_solver(DIFFEQ_SPARSE_PARDISO)
+    case default
+        error stop "Unknown sparse solver"
+    end select
 
     start = benchmark_time()
     call integrator%solve(model, times, initial)
@@ -133,6 +147,7 @@ program sparse_bdf_benchmark
         end do
     end do
     print "(A,I0,A,I0)", "Grid: ", grid, " x ", grid
+    print "(A,A)", "Sparse solver: ", trim(method)
     print "(A,I0,A,I0)", "Equations: ", n, "; Jacobian nonzeros: ", 5*n - 4*grid
     print "(A,ES12.4)", "Absolute and relative tolerances: ", tolerance
     print "(A,I0,A,F0.3)", "Maximum matrix reuses: ", max_reuse, "; step-size band: ", band
@@ -144,7 +159,7 @@ program sparse_bdf_benchmark
     print "(A,I0)", "Failed steps: ", results%statistics%failed_steps
     print "(A,I0)", "RHS evaluations: ", results%statistics%function_evaluations
     print "(A,I0)", "Jacobian evaluations: ", results%statistics%jacobian_evaluations
-    print "(A,I0)", "ILUT factorizations: ", results%statistics%matrix_factorizations
+    print "(A,I0)", "Matrix factorizations: ", results%statistics%matrix_factorizations
     print "(A,ES12.4)", "Maximum error against discrete exact solution: ", max_error
     if (max_error > error_limit) error stop "Accuracy check failed"
 

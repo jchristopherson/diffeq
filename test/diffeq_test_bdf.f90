@@ -254,6 +254,7 @@ function test_bdf_newton_integrations() result(rst)
     integer :: scheme, storage
 
     rst = .true.
+    rst = rst .and. integrator%get_sparse_solver() == DIFFEQ_SPARSE_DIRECT
     model%fcn => newton_test_decay
     model%jacobian => newton_test_decay_jacobian
     call integrator%set_absolute_tolerance(1.0d-9)
@@ -305,6 +306,7 @@ function test_bdf_newton_integrations() result(rst)
     end do
     call integrator%set_sparse_preconditioner_reuse(.true.)
     call integrator%set_sparse_adaptive_gmres(.true.)
+    call integrator%set_sparse_solver(DIFFEQ_SPARSE_GMRES_AMG)
     call integrator%set_linear_solver_scheme(DIFFEQ_MODIFIED_NEWTON_SOLVE)
     call integrator%clear_buffer()
     call integrator%solve(model, [0.0d0, 0.25d0, 0.5d0, 1.0d0], [1.0d0])
@@ -317,6 +319,14 @@ function test_bdf_newton_integrations() result(rst)
         rst = rst .and. integrator%get_integration_successful()
         rst = rst .and. maxval(abs(solution(:,2) + log(solution(:,2)) + solution(:,1) - 1.0d0)) < 2.0d-6
     end if
+    call integrator%set_sparse_solver(DIFFEQ_SPARSE_DIRECT)
+    call integrator%clear_buffer()
+    call integrator%solve(model, [0.0d0, 0.25d0, 0.5d0, 1.0d0], [1.0d0])
+    solution = integrator%get_solution()
+    rst = rst .and. integrator%get_integration_successful()
+    rst = rst .and. size(solution,1) == 4
+    if (size(solution,1) == 4) &
+        rst = rst .and. maxval(abs(solution(:,2) + log(solution(:,2)) + solution(:,1) - 1.0d0)) < 2.0d-6
     if (.not.rst) print *, "TEST FAILED: test_bdf_newton_integrations"
 end function
 
@@ -459,6 +469,37 @@ function test_sparse_solver_workspace() result(rst)
     integer :: flag, i, concurrent_flags(8), concurrent_work(8), ju2(2), reference_flag, loose_work, tight_work
 
     rst = .true.
+    call check(work%get_solver() == DIFFEQ_SPARSE_DIRECT, "default direct solver")
+    matrix = create_csr_matrix(2, 2, [1,1,2], [1,2,2], [4.0d0, 1.0d0, 2.0d0])
+    rhs2 = [11.0d0, 6.0d0]
+    call work%factor(matrix, flag)
+    call check(flag == LA_NO_ERROR, "direct factor")
+    call work%solve(matrix, rhs2, x2, flag)
+    call check(flag == LA_NO_ERROR .and. maxval(abs(x2 - [2.0d0, 3.0d0])) < 1.0d-10, "direct solve")
+    matrix%values(1) = 8.0d0
+    call work%solve(matrix, rhs2, x2, flag)
+    call check(flag /= LA_NO_ERROR, "direct rejects changed matrix")
+    call work%factor(matrix, flag)
+    rhs2 = [19.0d0, 6.0d0]
+    call work%solve_prepared(rhs2, x2, flag)
+    call check(flag == LA_NO_ERROR .and. maxval(abs(x2 - [2.0d0, 3.0d0])) < 1.0d-10, "direct refactor")
+    matrix = diag_to_csr([1.0d0, 0.0d0])
+    call work%factor(matrix, flag)
+    call check(flag == LA_SINGULAR_MATRIX_ERROR, "direct singular factor")
+    call work%solve_prepared(rhs2, x2, flag)
+    call check(flag == LA_NOT_INITIALIZED_ERROR, "failed direct factor invalidates solve")
+    call work%set_solver(DIFFEQ_SPARSE_GMRES_AMG)
+    matrix = diag_to_csr([2.0d0, 4.0d0])
+    call work%factor(matrix, flag)
+    call check(flag == LA_NO_ERROR, "AMG factor")
+    call work%solve_prepared([4.0d0, 12.0d0], x2, flag)
+    call check(flag == LA_NO_ERROR .and. maxval(abs(x2 - [2.0d0, 3.0d0])) < 1.0d-10, "AMG solve")
+    matrix = diag_to_csr([2.0d0, -4.0d0])
+    call work%factor(matrix, flag)
+    call check(flag /= LA_NO_ERROR, "AMG rejects invalid diagonal")
+    call work%solve_prepared(rhs2, x2, flag)
+    call check(flag == LA_NOT_INITIALIZED_ERROR, "failed AMG setup invalidates solve")
+    call work%set_solver(DIFFEQ_SPARSE_GMRES_ILUT)
     matrix = create_csr_matrix(3, 3, [1,1,2,2,2,3,3], [1,2,1,2,3,2,3], &
         [4.0d0, 1.0d0, 1.0d0, 5.0d0, 1.0d0, 1.0d0, 6.0d0])
     rhs3 = [6.0d0, 14.0d0, 20.0d0]
@@ -611,6 +652,10 @@ function test_sparse_newton_reuse() result(rst)
     integer :: i, flag, applications
 
     rst = .not.integrator%get_sparse_preconditioner_reuse() .and. .not.integrator%get_sparse_adaptive_gmres()
+    call workspace%set_solver(DIFFEQ_SPARSE_GMRES_ILUT)
+    call integrator%set_sparse_solver(DIFFEQ_SPARSE_GMRES_ILUT)
+    call health_integrator%set_sparse_solver(DIFFEQ_SPARSE_GMRES_ILUT)
+    call adaptive_integrator%set_sparse_solver(DIFFEQ_SPARSE_GMRES_ILUT)
     model%sparse_jacobian => bdf_stiff_sparse_jacobian
     diagonal = [(10.0d0**(8.0d0*real(i-1,real64)/79.0d0), i=1,80)]
     matrix = diag_to_csr(spread(1.0d0, 1, 80))

@@ -3,7 +3,11 @@ module diffeq_sparse_workspace
     use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
     use linalg, only : csr_matrix, msr_matrix, size, lu_factor, linear_operator, &
         csr_operator, ilu_preconditioner, gmres_solve, iterative_solver_info, &
-        validate_csr_storage, validate_msr_lu, default_triangular_parallel_work
+        validate_csr_storage, validate_msr_lu, default_triangular_parallel_work, &
+        sparse_direct_solver, amg_preconditioner, amg_setup
+#ifdef DIFFEQ_HAVE_MKL_PARDISO
+    use linalg_pardiso, only : pardiso_solver
+#endif
     use diffeq_errors, only : DIFFEQ_INVALID_INPUT_ERROR
     use linalg_errors, only : LA_NO_ERROR, LA_INVALID_INPUT_ERROR, &
         LA_MATRIX_FORMAT_ERROR, LA_MATRIX_NOT_SQUARE_ERROR, &
@@ -12,6 +16,10 @@ module diffeq_sparse_workspace
     implicit none
     private
     public :: sparse_solver_workspace, sparse_preconditioner
+    public :: DIFFEQ_SPARSE_DIRECT, DIFFEQ_SPARSE_GMRES_ILUT, DIFFEQ_SPARSE_GMRES_AMG, DIFFEQ_SPARSE_PARDISO
+
+    integer, parameter :: DIFFEQ_SPARSE_DIRECT = 1, DIFFEQ_SPARSE_GMRES_ILUT = 2, &
+        DIFFEQ_SPARSE_GMRES_AMG = 3, DIFFEQ_SPARSE_PARDISO = 4
 
     type, abstract, extends(linear_operator) :: sparse_preconditioner
         !! User-defined right preconditioner. `setup` receives the current CSR
@@ -35,12 +43,18 @@ module diffeq_sparse_workspace
         private
         type(csr_operator), allocatable :: op
         type(ilu_preconditioner), allocatable :: preconditioner
+        type(amg_preconditioner), allocatable :: amg
+        type(sparse_direct_solver), allocatable :: direct
+#ifdef DIFFEQ_HAVE_MKL_PARDISO
+        type(pardiso_solver), allocatable :: pardiso
+#endif
         class(sparse_preconditioner), pointer :: custom_preconditioner => null()
         type(csr_matrix), allocatable :: checked_matrix
             ! Snapshot for detecting changes in the matrix-taking solve interface.
         integer :: min_parallel_work = default_triangular_parallel_work
         real(real64) :: drop_tolerance = epsilon(1.0d0)
         real(real64) :: gmres_tolerance = sqrt(epsilon(1.0d0))
+        integer :: solver = DIFFEQ_SPARSE_DIRECT
     contains
         procedure :: factor => sparse_factor
         procedure :: solve => sparse_solve
@@ -56,9 +70,40 @@ module diffeq_sparse_workspace
         procedure :: set_gmres_tolerance => sparse_set_gmres_tolerance
         procedure :: set_preconditioner => sparse_set_preconditioner
         procedure :: clear_preconditioner => sparse_clear_preconditioner
+        procedure :: get_solver => sparse_get_solver
+        procedure :: set_solver => sparse_set_solver
+        procedure :: is_iterative => sparse_is_iterative
     end type
 
 contains
+pure function sparse_get_solver(this) result(value)
+    class(sparse_solver_workspace), intent(in) :: this
+    integer :: value
+    value = this%solver
+end function
+
+pure logical function sparse_is_iterative(this) result(value)
+    class(sparse_solver_workspace), intent(in) :: this
+    value = this%solver == DIFFEQ_SPARSE_GMRES_ILUT .or. this%solver == DIFFEQ_SPARSE_GMRES_AMG
+end function
+
+subroutine sparse_set_solver(this, value)
+    class(sparse_solver_workspace), intent(inout) :: this
+    integer, intent(in) :: value
+    select case (value)
+    case (DIFFEQ_SPARSE_DIRECT, DIFFEQ_SPARSE_GMRES_ILUT, DIFFEQ_SPARSE_GMRES_AMG)
+    case (DIFFEQ_SPARSE_PARDISO)
+#ifndef DIFFEQ_HAVE_MKL_PARDISO
+        error stop "PARDISO is not enabled in this DIFFEQ build"
+#endif
+    case default
+        error stop DIFFEQ_INVALID_INPUT_ERROR
+    end select
+    if (value == this%solver) return
+    call sparse_invalidate(this)
+    this%solver = value
+end subroutine
+
 subroutine sparse_set_preconditioner(this, preconditioner)
     class(sparse_solver_workspace), intent(inout) :: this
     class(sparse_preconditioner), target, intent(inout) :: preconditioner
@@ -122,6 +167,11 @@ subroutine sparse_invalidate(this)
     class(sparse_solver_workspace), intent(inout) :: this
     if (allocated(this%op)) deallocate(this%op)
     if (allocated(this%preconditioner)) deallocate(this%preconditioner)
+    if (allocated(this%amg)) deallocate(this%amg)
+    if (allocated(this%direct)) deallocate(this%direct)
+#ifdef DIFFEQ_HAVE_MKL_PARDISO
+    if (allocated(this%pardiso)) deallocate(this%pardiso)
+#endif
     if (allocated(this%checked_matrix)) deallocate(this%checked_matrix)
 end subroutine
 
@@ -150,12 +200,35 @@ subroutine sparse_factor(this, a, flag)
     if (any(a%row_indices < 1) .or. any(a%row_indices > stored+1)) return
     if (any(a%row_indices(2:) < a%row_indices(:n))) return
     if (any(a%column_indices < 1) .or. any(a%column_indices > n)) return
+    if (this%solver == DIFFEQ_SPARSE_DIRECT) then
+        allocate(this%direct)
+        call this%direct%analyze(a, flag)
+        if (flag == LA_NO_ERROR) call this%direct%factor(a, flag)
+        if (flag == LA_NO_ERROR) allocate(this%checked_matrix, source=a)
+        return
+    end if
+#ifdef DIFFEQ_HAVE_MKL_PARDISO
+    if (this%solver == DIFFEQ_SPARSE_PARDISO) then
+        allocate(this%pardiso)
+        call this%pardiso%analyze(a, flag)
+        if (flag == LA_NO_ERROR) call this%pardiso%factor(a, flag)
+        if (flag == LA_NO_ERROR) allocate(this%checked_matrix, source=a)
+        return
+    end if
+#endif
     if (associated(this%custom_preconditioner)) then
         flag = validate_csr_storage(a)
         if (flag /= LA_NO_ERROR) return
         call this%custom_preconditioner%setup(a, flag)
         if (flag /= LA_NO_ERROR) return
         call this%prepare_matrix(a, flag)
+        return
+    end if
+    if (this%solver == DIFFEQ_SPARSE_GMRES_AMG) then
+        allocate(this%amg)
+        call amg_setup(a, this%amg, flag)
+        if (flag == LA_NO_ERROR) call this%prepare_matrix(a, flag)
+        if (flag /= LA_NO_ERROR) deallocate(this%amg)
         return
     end if
     allocate(ju(n))
@@ -179,7 +252,8 @@ subroutine sparse_prepare_matrix(this, a, flag)
     if (allocated(this%op)) deallocate(this%op)
     if (allocated(this%checked_matrix)) deallocate(this%checked_matrix)
     flag = LA_NOT_INITIALIZED_ERROR
-    if (.not.allocated(this%preconditioner) .and. .not.associated(this%custom_preconditioner)) return
+    if (.not.allocated(this%preconditioner) .and. .not.allocated(this%amg) .and. &
+        .not.associated(this%custom_preconditioner)) return
     flag = validate_csr_storage(a)
     if (flag /= LA_NO_ERROR) return
     flag = LA_MATRIX_NOT_SQUARE_ERROR
@@ -188,6 +262,8 @@ subroutine sparse_prepare_matrix(this, a, flag)
     if (associated(this%custom_preconditioner)) then
         if (size(a, 1) /= this%custom_preconditioner%size(1) .or. &
             size(a, 2) /= this%custom_preconditioner%size(2)) return
+    else if (allocated(this%amg)) then
+        if (size(a, 1) /= this%amg%size(1)) return
     else
         if (size(a, 1) /= this%preconditioner%size(1)) return
     end if
@@ -205,14 +281,29 @@ subroutine sparse_solve(this, a, b, x, flag)
 
     flag = LA_INVALID_INPUT_ERROR
     if (size(x) /= size(b) .or. .not.all(ieee_is_finite(b))) return
+    if (.not.this%is_iterative()) then
+        if (.not.allocated(this%checked_matrix)) then
+            flag = LA_NOT_INITIALIZED_ERROR
+            return
+        end if
+        if (.not.sparse_same_matrix(this%checked_matrix, a)) then
+            flag = LA_INVALID_OPERATION_ERROR
+            return
+        end if
+        call this%solve_prepared(b, x, flag)
+        return
+    end if
     x = 0.0d0
     flag = LA_NO_ERROR
     if (all(b == 0.0d0)) return
     flag = LA_NOT_INITIALIZED_ERROR
-    if (.not.allocated(this%preconditioner) .and. .not.associated(this%custom_preconditioner)) return
+    if (.not.allocated(this%preconditioner) .and. .not.allocated(this%amg) .and. &
+        .not.associated(this%custom_preconditioner)) return
     flag = LA_MATRIX_DIMENSION_ERROR
     if (associated(this%custom_preconditioner)) then
         if (this%custom_preconditioner%size(1) /= size(b)) return
+    else if (allocated(this%amg)) then
+        if (this%amg%size(1) /= size(b)) return
     else
         if (this%preconditioner%size(1) /= size(b)) return
     end if
@@ -259,6 +350,18 @@ subroutine sparse_solve_prepared(this, b, x, flag, applications, tolerance)
     if (present(applications)) applications = 0
     flag = LA_INVALID_INPUT_ERROR
     if (size(x) /= n .or. .not.all(ieee_is_finite(b))) return
+    if (.not.this%is_iterative()) then
+        flag = LA_NOT_INITIALIZED_ERROR
+        if (allocated(this%direct)) then
+            call this%direct%solve(b, x, flag)
+        end if
+#ifdef DIFFEQ_HAVE_MKL_PARDISO
+        if (allocated(this%pardiso)) then
+            call this%pardiso%solve(b, x, flag)
+        end if
+#endif
+        return
+    end if
     solve_tolerance = this%gmres_tolerance
     if (present(tolerance)) then
         if (.not.ieee_is_finite(tolerance)) return
@@ -270,12 +373,17 @@ subroutine sparse_solve_prepared(this, b, x, flag, applications, tolerance)
     if (all(b == 0.0d0)) return
     flag = LA_NOT_INITIALIZED_ERROR
     if (.not.allocated(this%op)) return
-    if (.not.allocated(this%preconditioner) .and. .not.associated(this%custom_preconditioner)) return
+    if (.not.allocated(this%preconditioner) .and. .not.allocated(this%amg) .and. &
+        .not.associated(this%custom_preconditioner)) return
     flag = LA_MATRIX_DIMENSION_ERROR
     if (this%op%size(1) /= n) return
     if (associated(this%custom_preconditioner)) then
         if (this%custom_preconditioner%size(1) /= n) return
         call gmres_solve(this%op, b, solution, preconditioner=this%custom_preconditioner, &
+            im=min(n,50), tol=solve_tolerance, maxits=200, flag=ierr, info=info)
+    else if (allocated(this%amg)) then
+        if (this%amg%size(1) /= n) return
+        call gmres_solve(this%op, b, solution, preconditioner=this%amg, &
             im=min(n,50), tol=solve_tolerance, maxits=200, flag=ierr, info=info)
     else
         if (this%preconditioner%size(1) /= n) return

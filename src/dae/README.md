@@ -83,11 +83,20 @@ Configure the container with `initialize(N, M, alpha, beta)` or the `ggl_contain
 The container always resolves the physical mass internally when it forms the acceleration $M^{-1}(F-G^T\lambda)$. The integrator, meanwhile, works with the augmented mass matrix and the Jacobian of the augmented RHS.
 
 - **Dense systems:** the physical mass comes from `mass_matrix` or defaults to the identity. Physical-mass solves use LU factorization. If no augmented Jacobian is supplied, the inherited finite-difference implementation differentiates the complete augmented RHS.
-- **Sparse systems:** a `sparse_mass_matrix` callback supplies the physical mass in CSR format. The container solves with it using ILUT-preconditioned GMRES and assembles the sparse augmented matrix $\mathrm{diag}(I,M,0,0)$ itself. If both mass callbacks are assigned, the dense callback takes precedence. Dense-only integrators still accept a sparse mass callback; it is converted to a dense matrix when they request one.
+- **Sparse systems:** a `sparse_mass_matrix` callback supplies the physical mass in CSR format. The container solves with it using sparse direct LU by default and assembles the sparse augmented matrix $\mathrm{diag}(I,M,0,0)$ itself. If both mass callbacks are assigned, the dense callback takes precedence. Dense-only integrators still accept a sparse mass callback; it is converted to a dense matrix when they request one.
 
 `bdf` selects its sparse Newton iteration when `has_sparse_jacobian()` returns true, either because `sparse_jacobian` or `sparse_jacobian_aware` is assigned or because a derived type overrides the method. The sparse Jacobian must differentiate the complete augmented RHS, not just the applied force; automatic sparse Jacobian construction is not yet available. Extending `ggl_container` and overriding `has_sparse_jacobian` and `compute_sparse_jacobian` gives the Jacobian access to the container's `compute_rhs`, as the sparse example below demonstrates. Overrides must accept the optional `err` argument and propagate any failures from their RHS evaluations.
 
-Factorization and RHS scratch storage are retained inside the container and reused across calls. For each sparse physical-mass factorization, the prepared CSR operator and ILUT preconditioner are reused for all right-hand sides; they own copies of the matrix and factors. A container must not be used by concurrent or nested integrations.
+Factorization and RHS scratch storage are retained inside the container and reused across calls. For each sparse physical-mass factorization, the direct factors are reused for all right-hand sides. A container must not be used by concurrent or nested integrations.
+
+The container's `set_sparse_solver` independently selects the solver for its
+physical-mass solves; it does not change the integrator's sparse solver.
+The same direct, GMRES/ILUT, GMRES/AMG and optional PARDISO selections apply
+as in [BDF](../multistep/README.md#sparse-linear-solver-selection). AMG
+requires the physical mass matrix to be SPD. The container also provides
+`set_sparse_gmres_tolerance`, `set_sparse_ilu_drop_tolerance`, and
+`set_sparse_parallel_work` and corresponding getters. Factors are prepared
+for each physical-mass callback and reused for its multiple right-hand sides.
 
 ### Examples
 

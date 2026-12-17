@@ -192,11 +192,11 @@ module diffeq_multistep
         logical, private :: m_jacReady = .false.
             !! True while the retained modified Newton matrix can be reused.
         logical, private :: m_reuseSparsePreconditioner = .false.
-            !! Whether to reuse ILUT factors after a sparse matrix rebuild.
+            !! Whether to reuse a GMRES preconditioner after a sparse matrix rebuild.
         logical, private :: m_adaptiveSparseGmres = .false.
             !! Whether to adapt the sparse Newton linear solve tolerance.
         logical, private :: m_sparsePreconditionerReady = .false.
-            !! Whether retained ILUT factors are eligible for reuse.
+            !! Whether a retained sparse preconditioner is eligible for reuse.
         logical, private :: m_sparsePreconditionerStale = .false.
             !! Whether the operator was rebuilt after the factors were formed.
         integer, private :: m_sparseReferenceApplications = 0
@@ -270,10 +270,14 @@ module diffeq_multistep
             !! Gets the relative GMRES residual tolerance.
         procedure, public :: set_sparse_gmres_tolerance => mi_set_sparse_gmres_tolerance
             !! Sets the relative GMRES residual tolerance.
+        procedure, public :: get_sparse_solver => mi_get_sparse_solver
+            !! Gets the sparse linear solver selection.
+        procedure, public :: set_sparse_solver => mi_set_sparse_solver
+            !! Selects sparse direct, GMRES/ILUT, GMRES/AMG, or optional PARDISO.
         procedure, public :: get_sparse_preconditioner_reuse => mi_get_sparse_preconditioner_reuse
-            !! Gets whether ILUT factors may be reused after a matrix rebuild.
+            !! Gets whether the GMRES preconditioner may be reused after a matrix rebuild.
         procedure, public :: set_sparse_preconditioner_reuse => mi_set_sparse_preconditioner_reuse
-            !! Enables or disables ILUT reuse after a matrix rebuild.
+            !! Enables or disables preconditioner reuse after a matrix rebuild.
         procedure, public :: get_sparse_adaptive_gmres => mi_get_sparse_adaptive_gmres
             !! Gets whether sparse Newton adapts the GMRES tolerance.
         procedure, public :: set_sparse_adaptive_gmres => mi_set_sparse_adaptive_gmres
@@ -572,6 +576,20 @@ pure function mi_get_sparse_parallel_work(this) result(value)
     value = this%m_sparseSolver%get_min_parallel_work()
 end function
 
+pure function mi_get_sparse_solver(this) result(value)
+    class(newton_multistep_integrator), intent(in) :: this
+    integer :: value
+    value = this%m_sparseSolver%get_solver()
+end function
+
+subroutine mi_set_sparse_solver(this, value)
+    class(newton_multistep_integrator), intent(inout) :: this
+    integer, intent(in) :: value
+    call this%m_sparseSolver%set_solver(value)
+    this%m_jacReady = .false.
+    this%m_sparsePreconditionerReady = .false.
+end subroutine
+
 subroutine mi_set_sparse_parallel_work(this, value)
     !! Sets the nonnegative ILUT work threshold and invalidates retained factors.
     !! Zero removes the work threshold, but not linalg's width and runtime checks.
@@ -616,14 +634,14 @@ subroutine mi_set_sparse_gmres_tolerance(this, value)
 end subroutine
 
 pure function mi_get_sparse_preconditioner_reuse(this) result(value)
-    !! Gets whether ILUT factors may be reused after a sparse matrix rebuild.
+    !! Gets whether the GMRES preconditioner may be reused after a matrix rebuild.
     class(newton_multistep_integrator), intent(in) :: this
     logical :: value
     value = this%m_reuseSparsePreconditioner
 end function
 
 subroutine mi_set_sparse_preconditioner_reuse(this, value)
-    !! Enables or disables reuse of ILUT factors after sparse matrix rebuilds.
+    !! Enables or disables reuse of the GMRES preconditioner after matrix rebuilds.
     class(newton_multistep_integrator), intent(inout) :: this
     logical, intent(in) :: value
     if (value .eqv. this%m_reuseSparsePreconditioner) return
@@ -812,7 +830,8 @@ subroutine mi_prepare_sparse_operator(this, modified, flag)
     logical, intent(in) :: modified
     integer, intent(out) :: flag
 
-    if (modified .and. this%m_reuseSparsePreconditioner .and. this%m_sparsePreconditionerReady) then
+    if (modified .and. this%m_sparseSolver%is_iterative() .and. &
+        this%m_reuseSparsePreconditioner .and. this%m_sparsePreconditionerReady) then
         call this%m_sparseSolver%prepare_matrix(this%m_jac, flag)
         if (flag == LA_NO_ERROR) then
             this%m_sparsePreconditionerStale = .true.
@@ -826,7 +845,7 @@ end subroutine
 
 subroutine mi_sparse_newton_iteration(this, sys, h, x, ypred, ynew, converged, modified, adaptive, args, err)
     !! Runs sparse full or modified Newton, retaining both the CSR matrix and
-    !! its ILUT factors while modified Newton convergence remains satisfactory.
+    !! its prepared factors while modified Newton convergence remains satisfactory.
     class(newton_multistep_integrator), intent(inout) :: this
         !! The newton_multistep_integrator object.
     class(ode_container), intent(inout) :: sys

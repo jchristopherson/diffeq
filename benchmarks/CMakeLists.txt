@@ -114,6 +114,14 @@ if (BUILD_TESTING)
     add_test(NAME sparse_rosenbrock_benchmark_reuse
         COMMAND $<TARGET_FILE:sparse_rosenbrock_benchmark> 20 0.01 0.0001 1)
     set_tests_properties(sparse_rosenbrock_benchmark_reuse PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=1")
+    foreach(method direct amg)
+        add_test(NAME sparse_rosenbrock_benchmark_${method}
+            COMMAND $<TARGET_FILE:sparse_rosenbrock_benchmark> 8 0.01 0.0001 0 ${method})
+        add_test(NAME sparse_bdf_benchmark_${method}
+            COMMAND $<TARGET_FILE:sparse_bdf_benchmark> 8 20 0.3 262144 0.01 0.0001 0 0 ${method})
+        set_tests_properties(sparse_rosenbrock_benchmark_${method} sparse_bdf_benchmark_${method}
+            PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1")
+    endforeach()
     add_test(NAME sparse_bdf_benchmark_tuned COMMAND $<TARGET_FILE:sparse_bdf_benchmark>
         20 20 0.3 0 0.01 0.0001)
     set_tests_properties(sparse_bdf_benchmark_tuned PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=1")
