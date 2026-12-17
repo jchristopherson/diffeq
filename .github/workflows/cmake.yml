@@ -11,7 +11,7 @@ env:
 
 jobs:
   test:
-    name: ${{ matrix.os }} / ${{ matrix.compiler }} / shared=${{ matrix.shared }}
+    name: ${{ matrix.os }} / ${{ matrix.compiler }} / shared=${{ matrix.shared }} / pardiso=${{ matrix.compiler == 'intel' }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -57,19 +57,30 @@ jobs:
             compiler: gcc
             version: '14'
             shared: true
+          - os: windows-latest
+            compiler: intel
+            version: '2026.0'
+            shared: false
+          - os: windows-latest
+            compiler: intel
+            version: '2026.0'
+            shared: true
 
     steps:
       - uses: actions/checkout@v4
 
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows' && matrix.compiler == 'intel'
+
       - uses: fortran-lang/setup-fortran@v1
-        if: runner.os != 'Windows'
+        if: runner.os != 'Windows' || matrix.compiler == 'intel'
         id: setup-fortran
         with:
           compiler: ${{ matrix.compiler }}
           version: ${{ matrix.version }}
 
       - name: Set up UCRT64 toolchain and OpenBLAS (Windows)
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && matrix.compiler == 'gcc'
         uses: msys2/setup-msys2@v2
         id: msys2
         with:
@@ -81,7 +92,7 @@ jobs:
             mingw-w64-ucrt-x86_64-openblas
 
       - name: Add UCRT64 toolchain to PATH (Windows)
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && matrix.compiler == 'gcc'
         shell: pwsh
         run: |
           Add-Content $env:GITHUB_PATH "${{ steps.msys2.outputs.msys2-location }}\ucrt64\bin"
@@ -89,10 +100,11 @@ jobs:
       - name: Show Fortran compiler version
         run: ${{ env.FC }} --version
         env:
-          FC: ${{ runner.os == 'Windows' && 'gfortran' || steps.setup-fortran.outputs.fc }}
-          CC: ${{ runner.os == 'Windows' && 'gcc' || steps.setup-fortran.outputs.cc }}
+          FC: ${{ runner.os == 'Windows' && matrix.compiler == 'gcc' && 'gfortran' || steps.setup-fortran.outputs.fc }}
+          CC: ${{ runner.os == 'Windows' && matrix.compiler == 'gcc' && 'gcc' || steps.setup-fortran.outputs.cc }}
 
       - name: Install BLAS/LAPACK dependencies
+        if: matrix.compiler != 'intel'
         shell: bash
         run: |
           if [ "${{ runner.os }}" = "Linux" ]; then
@@ -102,6 +114,25 @@ jobs:
             brew update
             brew install openblas
           fi
+
+      - name: Install oneMKL (Ubuntu)
+        if: matrix.compiler == 'intel' && runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get install -y intel-oneapi-mkl-devel-2026.0
+          echo "MKLROOT=/opt/intel/oneapi/mkl/latest" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=/opt/intel/oneapi/mkl/latest/lib:$LD_LIBRARY_PATH" >> "$GITHUB_ENV"
+
+      - name: Install oneMKL (Windows)
+        if: matrix.compiler == 'intel' && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          python -m venv "$env:RUNNER_TEMP\mkl"
+          & "$env:RUNNER_TEMP\mkl\Scripts\python.exe" -m pip install "mkl-devel==2026.0.0"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $mklRoot = "$env:RUNNER_TEMP\mkl\Library"
+          "MKLROOT=$mklRoot" >> $env:GITHUB_ENV
+          "$mklRoot\bin" >> $env:GITHUB_PATH
 
       - name: Configure CMake
         shell: bash
@@ -114,15 +145,23 @@ jobs:
             -DCMAKE_C_COMPILER=${{ env.CC }}
             -DBUILD_TESTING=TRUE
             -DBUILD_SHARED_LIBS=${{ matrix.shared && 'TRUE' || 'FALSE' }}
+            -DDIFFEQ_ENABLE_MKL_PARDISO=${{ matrix.compiler == 'intel' && 'TRUE' || 'FALSE' }}
           )
-          if [ "${{ runner.os }}" = "Windows" ]; then
+          if [ "${{ matrix.compiler }}" = "intel" ]; then
+            # Use the fetched linalg and build ARPACK against LP64 oneMKL.
+            CMAKE_OPTIONS+=( -DCMAKE_DISABLE_FIND_PACKAGE_linalg=TRUE -DCMAKE_DISABLE_FIND_PACKAGE_arpackng=TRUE
+              "-DMKL_DIR=$MKLROOT/lib/cmake/mkl" )
+          fi
+          if [ "${{ runner.os }}" = "Windows" ] && [ "${{ matrix.compiler }}" = "gcc" ]; then
             MSYS2_PREFIX="${MSYS2_LOCATION//\\//}/ucrt64"
             CMAKE_OPTIONS+=( -G "MinGW Makefiles" -DBLA_VENDOR=OpenBLAS "-DCMAKE_PREFIX_PATH=$MSYS2_PREFIX" )
+          elif [ "${{ runner.os }}" = "Windows" ]; then
+            CMAKE_OPTIONS+=( -G Ninja )
           fi
           cmake "${CMAKE_OPTIONS[@]}"
         env:
-          FC: ${{ runner.os == 'Windows' && 'gfortran' || steps.setup-fortran.outputs.fc }}
-          CC: ${{ runner.os == 'Windows' && 'gcc' || steps.setup-fortran.outputs.cc }}
+          FC: ${{ runner.os == 'Windows' && matrix.compiler == 'gcc' && 'gfortran' || steps.setup-fortran.outputs.fc }}
+          CC: ${{ runner.os == 'Windows' && matrix.compiler == 'gcc' && 'gcc' || steps.setup-fortran.outputs.cc }}
           MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
 
       - name: Build with CMake
@@ -133,6 +172,11 @@ jobs:
         working-directory: build
         run: |
           ctest --verbose --output-on-failure -C ${{ env.BUILD_TYPE }}
+
+      - name: Verify PARDISO test is registered and passes
+        if: matrix.compiler == 'intel'
+        working-directory: build
+        run: ctest --output-on-failure --no-tests=error -C ${{ env.BUILD_TYPE }} -R "^diffeq_pardiso_sparse_tests$"
 
       - name: Install with CMake
         run: cmake --install build --prefix ${{ github.workspace }}/install --config ${{ env.BUILD_TYPE }}
@@ -157,6 +201,9 @@ jobs:
             print *, "diffeq package found"
           end program main
           EOF
+          if [ "${{ matrix.compiler }}" = "intel" ]; then
+            cp test/diffeq_rosenbrock_sparse_tests.f90 consumer/main.f90
+          fi
 
           CMAKE_OPTIONS=(
             -S consumer
@@ -164,18 +211,32 @@ jobs:
             -DCMAKE_Fortran_COMPILER=${{ env.FC }}
             -DCMAKE_C_COMPILER=${{ env.CC }}
           )
-          if [ "${{ runner.os }}" = "Windows" ]; then
+          if [ "${{ runner.os }}" = "Windows" ] && [ "${{ matrix.compiler }}" = "gcc" ]; then
             INSTALL_PREFIX="${GITHUB_WORKSPACE//\\//}/install"
             MSYS2_PREFIX="${MSYS2_LOCATION//\\//}/ucrt64"
             INSTALL_PREFIX="$INSTALL_PREFIX;$MSYS2_PREFIX"
             CMAKE_OPTIONS+=( -G "MinGW Makefiles" -DBLA_VENDOR=OpenBLAS )
+          elif [ "${{ runner.os }}" = "Windows" ]; then
+            INSTALL_PREFIX="${{ github.workspace }}/install"
+            CMAKE_OPTIONS+=( -G Ninja "-DMKL_DIR=$MKLROOT/lib/cmake/mkl" )
           else
             INSTALL_PREFIX="${{ github.workspace }}/install"
+            if [ "${{ matrix.compiler }}" = "intel" ]; then
+              CMAKE_OPTIONS+=( "-DMKL_DIR=$MKLROOT/lib/cmake/mkl" )
+            fi
           fi
           CMAKE_OPTIONS+=( -DCMAKE_PREFIX_PATH="${INSTALL_PREFIX}" )
           cmake "${CMAKE_OPTIONS[@]}"
           cmake --build consumer/build
+          if [ "${{ matrix.compiler }}" = "intel" ]; then
+            if [ "${{ runner.os }}" = "Windows" ]; then
+              export PATH="$(cygpath -u "$GITHUB_WORKSPACE/install/bin"):$PATH"
+            else
+              export LD_LIBRARY_PATH="$GITHUB_WORKSPACE/install/lib:$LD_LIBRARY_PATH"
+            fi
+            ./consumer/build/diffeq_consumer pardiso
+          fi
         env:
-          FC: ${{ runner.os == 'Windows' && 'gfortran' || steps.setup-fortran.outputs.fc }}
-          CC: ${{ runner.os == 'Windows' && 'gcc' || steps.setup-fortran.outputs.cc }}
+          FC: ${{ runner.os == 'Windows' && matrix.compiler == 'gcc' && 'gfortran' || steps.setup-fortran.outputs.fc }}
+          CC: ${{ runner.os == 'Windows' && matrix.compiler == 'gcc' && 'gcc' || steps.setup-fortran.outputs.cc }}
           MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}

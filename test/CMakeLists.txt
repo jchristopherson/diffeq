@@ -220,7 +220,7 @@ if (${BUILD_SHARED_LIBS} AND WIN32)
         TARGET diffeq_tests
         POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy
-        $<TARGET_RUNTIME_DLLS:diffeq_tests>
+        $<FILTER:$<TARGET_RUNTIME_DLLS:diffeq_tests>,EXCLUDE,mkl_[^/]*\\.dll$>
         $<TARGET_FILE_DIR:diffeq_tests>
         COMMAND_EXPAND_LISTS
     )
