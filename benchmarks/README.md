@@ -70,8 +70,7 @@ equations and earlier investigations; historical instructions and results
 may be outdated.
 
 The sparse benchmarks accept `direct`, `ilut`, `amg`, or `pardiso` as the
-last argument. They explicitly default to `ilut` to preserve historical
-comparisons, unlike the library's direct-solver default. AMG requires an SPD
+last argument. They default to `ilut`, as does the library. AMG requires an SPD
 iteration matrix; PARDISO requires an enabled PARDISO build. Iterative-only
 controls have no effect on direct solves.
 
@@ -174,7 +173,9 @@ Both sparse programs solve the same five-point heat equation with an
 analytical CSR Jacobian. The 80-by-80 grid has 6,400 equations and 31,680
 Jacobian nonzeros. Both use `1e-6` local tolerances and require error below
 `2e-4` against the known discrete solution at three output times. They use
-default ILUT and GMRES settings with preconditioner reuse disabled.
+the then-default ILUT drop tolerance of `2.220446049250313e-16` and GMRES
+tolerance of `1.4901161193847656e-8`, with preconditioner reuse disabled.
+These settings differ from the current defaults.
 
 | Solver | GNU ms | IFX ms | Jacobians / ILUT factorizations | Maximum error |
 |---|---:|---:|---:|---:|
@@ -189,7 +190,7 @@ performance on nonlinear models, DAEs, or other sparsity patterns.
 
 ### Sparse ILUT reuse and adaptive GMRES
 
-With the same 80-by-80 problem and default ILUT/GMRES tolerances, the two
+With the same 80-by-80 problem and historical ILUT/GMRES tolerances, the two
 reuse and adaptive BDF flags select ILUT reuse after matrix changes and adaptive GMRES.
 Rosenbrock supports the ILUT reuse flag, not adaptive GMRES. Each entry is
 the median of three single-solve processes per compiler.
@@ -210,7 +211,7 @@ the median of three single-solve processes per compiler.
 | BDF, both | 241.375 | 349.624 | 2 | 2.0911e-6 |
 | Rosenbrock, reuse | 310.578 | 528.979 | 2 | 1.8160e-7 |
 
-The BDF baseline here is a separate measurement of the same defaults shown
+The BDF baseline here is a separate measurement of the historical settings shown
 above. Reuse and adaptive tolerances can alter convergence and trajectories;
 fewer factorizations do not guarantee lower runtime. Recheck solution accuracy
 and convergence on the application.

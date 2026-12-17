@@ -55,7 +55,7 @@ module diffeq_rosenbrock
         !! Rosenbrock-specific controller rather than the inherited PI
         !! controller. Dense iteration matrices use pivoted LU with a
         !! rank-revealing QR fallback. A supplied sparse Jacobian selects CSR
-        !! direct LU by default; a sparse mass matrix must be constant
+        !! GMRES with ILUT by default; a sparse mass matrix must be constant
         !! in both x and y. Sparse systems have no rank-revealing fallback.
         real(real64), private, allocatable, dimension(:,:) :: jac
             ! The Jacobian matrix.

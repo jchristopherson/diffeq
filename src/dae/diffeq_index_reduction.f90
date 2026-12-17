@@ -231,7 +231,7 @@ module diffeq_index_reduction
         !! An optional inherited `sparse_mass_matrix` receives q of length N
         !! and writes the physical N-by-N sparse mass. A dense mass callback,
         !! if assigned, takes precedence; otherwise the mass defaults to
-        !! identity. Sparse physical mass solves use sparse direct LU by default.
+        !! identity. Sparse physical mass solves use GMRES with ILUT by default.
         !! The augmented sparse matrix diag(I,M,0,0) is assembled internally.
         !! A sparse `sparse_jacobian` must, like
         !! `jacobian`, differentiate the complete augmented RHS.

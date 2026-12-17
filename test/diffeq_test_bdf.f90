@@ -118,9 +118,9 @@ function test_multistep_newton_schemes() result(rst)
     call integrator%correct(model, 1.0d0, 3.0d0, [1.0d0], y, converged, err=status)
     if (status%error_flag /= 0) error stop status%error_flag
     rst = rst .and. converged .and. integrator%builds == 2
-    call integrator%set_sparse_ilu_drop_tolerance(0.01d0)
+    call integrator%set_sparse_ilu_drop_tolerance(0.02d0)
     call integrator%set_sparse_gmres_tolerance(1.0d-4)
-    rst = rst .and. integrator%get_sparse_ilu_drop_tolerance() == 0.01d0
+    rst = rst .and. integrator%get_sparse_ilu_drop_tolerance() == 0.02d0
     rst = rst .and. integrator%get_sparse_gmres_tolerance() == 1.0d-4
     call integrator%correct(model, 1.0d0, 4.0d0, [1.0d0], y, converged, err=status)
     if (status%error_flag /= 0) error stop status%error_flag
@@ -254,7 +254,9 @@ function test_bdf_newton_integrations() result(rst)
     integer :: scheme, storage
 
     rst = .true.
-    rst = rst .and. integrator%get_sparse_solver() == DIFFEQ_SPARSE_DIRECT
+    rst = rst .and. integrator%get_sparse_solver() == DIFFEQ_SPARSE_GMRES_ILUT
+    rst = rst .and. integrator%get_sparse_ilu_drop_tolerance() == 0.01d0
+    rst = rst .and. integrator%get_sparse_gmres_tolerance() == 1.0d-8
     model%fcn => newton_test_decay
     model%jacobian => newton_test_decay_jacobian
     call integrator%set_absolute_tolerance(1.0d-9)
@@ -262,8 +264,6 @@ function test_bdf_newton_integrations() result(rst)
     do storage = 1, 2
         if (storage == 2) then
             model%sparse_jacobian => newton_test_decay_sparse_jacobian
-            call integrator%set_sparse_ilu_drop_tolerance(0.01d0)
-            call integrator%set_sparse_gmres_tolerance(1.0d-4)
         end if
         do scheme = DIFFEQ_FULL_NEWTON_SOLVE, DIFFEQ_MODIFIED_NEWTON_SOLVE
             call integrator%set_linear_solver_scheme(scheme)
@@ -469,7 +469,15 @@ function test_sparse_solver_workspace() result(rst)
     integer :: flag, i, concurrent_flags(8), concurrent_work(8), ju2(2), reference_flag, loose_work, tight_work
 
     rst = .true.
-    call check(work%get_solver() == DIFFEQ_SPARSE_DIRECT, "default direct solver")
+    call check(work%get_solver() == DIFFEQ_SPARSE_GMRES_ILUT, "default ILUT solver")
+    matrix = create_csr_matrix(2, 2, [1,2], [2,1], [1.0d0, 1.0d0])
+    call work%factor(matrix, flag)
+    call check(flag == LA_SINGULAR_MATRIX_ERROR, "ILUT reports zero pivot on nonsingular matrix")
+    call work%set_solver(DIFFEQ_SPARSE_DIRECT)
+    call work%factor(matrix, flag)
+    call check(flag == LA_NO_ERROR, "direct pivots on zero diagonal")
+    call work%solve_prepared([3.0d0, 2.0d0], x2, flag)
+    call check(flag == LA_NO_ERROR .and. maxval(abs(x2 - [2.0d0, 3.0d0])) < 1.0d-10, "pivoted direct solve")
     matrix = create_csr_matrix(2, 2, [1,1,2], [1,2,2], [4.0d0, 1.0d0, 2.0d0])
     rhs2 = [11.0d0, 6.0d0]
     call work%factor(matrix, flag)
@@ -608,13 +616,13 @@ function test_sparse_solver_workspace() result(rst)
     call work%solve_prepared(rhs2, x2, flag)
     call check(flag == LA_NOT_INITIALIZED_ERROR, "singular factor invalidates operator")
     matrix = diag_to_csr([1.0d0, 1.0d0])
-    call lu_factor(matrix, factors, ju2, droptol=epsilon(1.0d0), flag=flag)
+    call lu_factor(matrix, factors, ju2, droptol=work%get_drop_tolerance(), flag=flag)
     call check(flag == LA_NO_ERROR, "reference factor")
     call work%factor(matrix, flag)
     call check(flag == LA_NO_ERROR, "large right-hand side factor")
     rhs2 = huge(1.0d0)
     call pgmres_solve(matrix, factors, ju2, rhs2, reference, im=2, &
-        tol=sqrt(epsilon(1.0d0)), maxits=200, flag=reference_flag)
+        tol=work%get_gmres_tolerance(), maxits=200, flag=reference_flag)
     call work%solve_prepared(rhs2, x2, flag)
     print *, "workspace output, finite:", x2, all(ieee_is_finite(x2))
     print *, "workspace scaled residual:", 1.0d0 - x2 / huge(1.0d0)
@@ -692,7 +700,7 @@ function test_sparse_newton_reuse() result(rst)
     results = integrator%get_ode_results()
     rst = rst .and. status%error_flag == 0 .and. converged
     rst = rst .and. abs(y1(1) - 2.0d0) < 1.0d-8 .and. results%statistics%matrix_factorizations == 3
-    call integrator%set_sparse_ilu_drop_tolerance(0.01d0)
+    call integrator%set_sparse_ilu_drop_tolerance(0.02d0)
     call integrator%correct(model, 1.0d0, 4.0d0, [0.0d0], y1, converged, err=status)
     results = integrator%get_ode_results()
     rst = rst .and. status%error_flag == 0 .and. converged

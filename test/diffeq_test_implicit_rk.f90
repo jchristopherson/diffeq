@@ -499,7 +499,9 @@ function test_ggl_sparse_multiple_constraints() result(rst)
     call dense_model%initialize_multipliers(0.0d0, dense_state)
     call dense_model%compute_rhs(0.0d0, dense_state, dense_rhs, err=callback_err)
     if (callback_err%error_flag /= 0) error stop callback_err%error_flag
-    rst = sparse_model%get_sparse_solver() == DIFFEQ_SPARSE_DIRECT
+    rst = sparse_model%get_sparse_solver() == DIFFEQ_SPARSE_GMRES_ILUT
+    rst = rst .and. sparse_model%get_sparse_ilu_drop_tolerance() == 0.01d0
+    rst = rst .and. sparse_model%get_sparse_gmres_tolerance() == 1.0d-8
     call sparse_model%set_sparse_gmres_tolerance(1.0d-12)
     call sparse_model%set_sparse_ilu_drop_tolerance(0.01d0)
     call sparse_model%set_sparse_parallel_work(0)
@@ -595,6 +597,7 @@ function test_ggl_sparse_bdf() result(rst)
     call sparse_solver%set_absolute_tolerance(1.0d-9)
     call sparse_solver%set_relative_tolerance(1.0d-9)
     call sparse_solver%set_maximum_step_size(0.01d0)
+    call sparse_solver%set_sparse_solver(DIFFEQ_SPARSE_DIRECT)
     do scenario = 1, 4
         call configure_ggl_test_model(dense_model)
         call configure_ggl_test_model(sparse_model)

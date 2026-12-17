@@ -52,9 +52,9 @@ module diffeq_sparse_workspace
         type(csr_matrix), allocatable :: checked_matrix
             ! Snapshot for detecting changes in the matrix-taking solve interface.
         integer :: min_parallel_work = default_triangular_parallel_work
-        real(real64) :: drop_tolerance = epsilon(1.0d0)
-        real(real64) :: gmres_tolerance = sqrt(epsilon(1.0d0))
-        integer :: solver = DIFFEQ_SPARSE_DIRECT
+        real(real64) :: drop_tolerance = 0.01d0
+        real(real64) :: gmres_tolerance = 1.0d-8
+        integer :: solver = DIFFEQ_SPARSE_GMRES_ILUT
     contains
         procedure :: factor => sparse_factor
         procedure :: solve => sparse_solve

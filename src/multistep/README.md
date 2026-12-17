@@ -23,7 +23,7 @@ $$
 
 When no mass matrix is supplied, $M$ is the identity. The iteration matrix does not require $M$ to be inverted, so `bdf` can solve regular index-1 DAEs with singular mass matrices. Initial conditions should satisfy the algebraic constraints. For a state-dependent mass matrix, the iteration matrix neglects derivatives of the mass matrix; this can affect Newton convergence.
 
-The dense path can use a supplied Jacobian, automatic differentiation, or finite differences. Supplying a sparse Jacobian selects the sparse Newton path, which uses CSR matrices and sparse direct LU by default. Sparse Jacobians must currently be provided by the user; automatic sparse Jacobian construction is not yet available. A mass matrix used with the sparse path must also be supplied as a sparse matrix.
+The dense path can use a supplied Jacobian, automatic differentiation, or finite differences. Supplying a sparse Jacobian selects the sparse Newton path, which uses CSR matrices and GMRES with ILUT preconditioning by default. Sparse Jacobians must currently be provided by the user; automatic sparse Jacobian construction is not yet available. A mass matrix used with the sparse path must also be supplied as a sparse matrix.
 
 #### Sparse linear solver selection
 
@@ -32,24 +32,26 @@ Both `bdf` and `rosenbrock` provide `set_sparse_solver` and
 
 | Selection | Method |
 |---|---|
-| `DIFFEQ_SPARSE_DIRECT` | Native general pivoted sparse LU (default). |
-| `DIFFEQ_SPARSE_GMRES_ILUT` | Restarted GMRES with ILUT preconditioning. |
+| `DIFFEQ_SPARSE_DIRECT` | Native general pivoted sparse LU. |
+| `DIFFEQ_SPARSE_GMRES_ILUT` | Restarted GMRES with ILUT preconditioning (default). |
 | `DIFFEQ_SPARSE_GMRES_AMG` | Restarted GMRES with scalar smoothed-aggregation AMG. |
 | `DIFFEQ_SPARSE_PARDISO` | Optional oneMKL PARDISO general sparse solver. |
 
 ```fortran
 use diffeq
 type(bdf) :: integrator
-call integrator%set_sparse_solver(DIFFEQ_SPARSE_GMRES_ILUT)
-call integrator%set_sparse_gmres_tolerance(1.0d-10)
+call integrator%set_sparse_solver(DIFFEQ_SPARSE_DIRECT)
 ```
 
 Changing iterative settings or assigning a custom Rosenbrock preconditioner
-does not select GMRES; choose it explicitly. A custom preconditioner overrides
+does not switch a direct solver to GMRES. A custom preconditioner overrides
 the selected built-in GMRES preconditioner until cleared. Direct solves do not
 use the GMRES, ILUT, adaptive-tolerance, or preconditioner-reuse controls.
 Switching solvers invalidates retained factors. Sparse direct solvers have no
 dense rank-revealing fallback and may require substantial memory due to fill.
+ILUT does not pivot and can fail even for nonsingular matrices, including
+systems with a zero pivot. Sparse DAEs such as GGL systems may therefore need
+an explicitly selected direct solver.
 
 AMG requires the **iteration matrix**, not merely the Jacobian or mass
 matrix, to be symmetric positive definite at every setup. This is the caller's
@@ -83,10 +85,10 @@ level-width and runtime checks. Changing the threshold invalidates retained
 sparse Newton factors. Negative values are rejected.
 
 `set_sparse_ilu_drop_tolerance` controls ILUT dropping (finite and
-nonnegative; default machine epsilon), and changing it rebuilds the
+nonnegative; default `0.01`), and changing it rebuilds the
 preconditioner on the next corrector. `set_sparse_gmres_tolerance` controls
 the relative true-residual tolerance of the linear solve (from machine epsilon
-inclusive to one exclusive; default square root of machine epsilon). Their
+inclusive to one exclusive; default `1e-8`). Their
 corresponding `get_` methods return the current settings. Larger values may
 reduce linear-solver work, but can also slow or prevent Newton convergence;
 check accuracy and total solve time on the actual problem.

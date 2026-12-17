@@ -47,15 +47,15 @@ is rejected. If both mass representations are available, the one matching the
 selected Jacobian representation is used. Sparse singular mass matrices may
 represent regular index-1 DAEs; consistent initial states are required.
 
-The sparse path uses native sparse direct LU by default. See
+The sparse path uses GMRES with ILUT preconditioning by default. See
 [sparse linear solver selection](../multistep/README.md#sparse-linear-solver-selection)
 for GMRES/ILUT, GMRES/AMG and optional PARDISO choices and their requirements.
 It has no dense QR fallback: failures are reported through `err`, or stop execution
 if `err` is omitted. When GMRES is selected, `set_sparse_parallel_work`,
 `set_sparse_ilu_drop_tolerance`, and `set_sparse_gmres_tolerance` configure
 ILUT parallel work, dropping, and the relative GMRES residual tolerance.
-The defaults are LINALG's parallel threshold, machine epsilon, and the square
-root of machine epsilon, respectively. GMRES is restarted at `min(N,50)` and
+The defaults are LINALG's parallel threshold, `0.01`, and `1e-8`,
+respectively. GMRES is restarted at `min(N,50)` and
 uses at most 200 iterations. Iterative error can affect Rosenbrock's order and
 integration accuracy; tighten the GMRES tolerance and check convergence on the
 actual problem.

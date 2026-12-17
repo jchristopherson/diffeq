@@ -285,9 +285,10 @@ program diffeq_rosenbrock_sparse_tests
 
     nullify(model%jacobian)
     model%sparse_jacobian => decay_sparse_jac
-    call solver%set_sparse_gmres_tolerance(1.0d-12)
+    call require(solver%get_sparse_solver() == DIFFEQ_SPARSE_GMRES_ILUT, "default ILUT solver")
+    call require(solver%get_sparse_ilu_drop_tolerance() == 0.01d0, "default ILUT drop tolerance")
+    call require(solver%get_sparse_gmres_tolerance() == 1.0d-8, "default GMRES tolerance")
     call solver%set_sparse_preconditioner_reuse(.true.)
-    call require(solver%get_sparse_solver() == DIFFEQ_SPARSE_DIRECT, "direct remains default")
     call solver%clear_buffer()
     call solver%solve(model, [0.0d0, 1.0d0], [1.0d0, 1.0d0], err=status)
     call require(status%error_flag == 0, "sparse decay")
@@ -299,6 +300,7 @@ program diffeq_rosenbrock_sparse_tests
     sol = solver%get_solution()
     call require(maxval(abs(sol(size(sol,1),2:3) - 1.0d0)) < 1.0d-7, "reverse accuracy")
 
+    call solver%set_sparse_solver(DIFFEQ_SPARSE_DIRECT)
     call solver%set_sparse_preconditioner(preconditioner)
     call solver%clear_buffer()
     call solver%solve(model, [0.0d0, 0.1d0], [1.0d0, 1.0d0], err=status)
