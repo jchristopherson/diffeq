@@ -285,6 +285,14 @@ function test_ggl_container() result(rst)
     state(3) = 0.0d0
     state(1) = state(1) + 0.01d0
     rst = rst .and. .not.mdl%validate_initial_conditions(0.0d0, state, 1.0d-6, args)
+    state = [args%length, 0.0d0, 0.0d0, 0.5d0, 0.0d0, 0.0d0]
+    call mdl%initialize(2, 1)
+    call mdl%initialize_multipliers(0.0d0, state, args)
+    rst = rst .and. abs(state(5) - args%mass * 0.25d0 / (2.0d0 * args%length**2)) < 1.0d-12
+    call mdl%initialize(1, 1)
+    call mdl%initialize(2, 1)
+    call mdl%initialize_multipliers(0.0d0, state, args)
+    rst = rst .and. abs(state(5) - args%mass * 0.25d0 / (2.0d0 * args%length**2)) < 1.0d-12
     if (.not.rst) print *, "TEST FAILED: test_ggl_container"
 end function
 

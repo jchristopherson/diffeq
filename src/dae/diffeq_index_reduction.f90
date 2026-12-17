@@ -242,7 +242,7 @@ module diffeq_index_reduction
         real(real64), private :: m_alpha = 1.0d0
         real(real64), private :: m_beta = 1.0d0
         type(ggl_rhs_workspace), private, allocatable :: m_rhs_work(:)
-        type(ggl_initial_workspace), private :: m_initial_work
+        type(ggl_initial_workspace), private, allocatable :: m_initial_work
         type(sparse_solver_workspace), private :: m_sparse_options
         procedure(dae_algebraic_constraints), pointer, public, nopass :: constraints => null()
             !! Required callback receiving N coordinates q and writing M
@@ -327,13 +327,11 @@ subroutine ggl_initialize(this, coordinate_count, constraint_count, alpha, beta)
         !! in inverse independent-variable units. Zero disables the respective
         !! damping term without disabling the differentiated constraint.
     real(real64) :: position_rate, velocity_rate
-    type(ggl_initial_workspace) :: empty_work
-
     if (coordinate_count < 1 .or. constraint_count < 1 .or. &
         constraint_count > coordinate_count) error stop DIFFEQ_INVALID_INPUT_ERROR
     if (coordinate_count /= this%m_coordinates .or. constraint_count /= this%m_constraints) then
         if (allocated(this%m_rhs_work)) deallocate(this%m_rhs_work)
-        this%m_initial_work = empty_work
+        if (allocated(this%m_initial_work)) deallocate(this%m_initial_work)
     end if
     this%m_coordinates = coordinate_count
     this%m_constraints = constraint_count
@@ -919,6 +917,7 @@ subroutine ggl_initialize_multipliers(this, x, y, args, err)
     coordinates = this%m_coordinates
     constraints = this%m_constraints
     physical = 2 * coordinates
+    if (.not.allocated(this%m_initial_work)) allocate(this%m_initial_work)
     associate(work => this%m_initial_work)
     if (.not.allocated(work%position)) then
         allocate(work%position(constraints), work%rhs(size(y)), &
