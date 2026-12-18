@@ -620,8 +620,20 @@ function test_sparse_solver_workspace() result(rst)
     call work%solve_prepared(rhs2, x2, flag)
     call check(flag == LA_NO_ERROR, "large right-hand side status")
     call check(all(ieee_is_finite(x2)), "large right-hand side output is finite")
-    call check(maxval(abs(x2 / huge(1.0d0) - 1.0d0)) <= work%get_gmres_tolerance(), &
+    call check(all(abs(0.5d0 * x2 - 0.5d0 * rhs2) <= &
+        (0.5d0 * huge(1.0d0)) * work%get_gmres_tolerance()), &
         "large right-hand side solution")
+    rhs2 = [huge(1.0d0), -0.5d0 * huge(1.0d0)]
+    call work%solve_prepared(rhs2, x2, flag)
+    call check(flag == LA_NO_ERROR .and. all(ieee_is_finite(x2)), "mixed large right-hand side status")
+    call check(all(abs(0.5d0 * x2 - 0.5d0 * rhs2) <= &
+        (0.5d0 * huge(1.0d0)) * work%get_gmres_tolerance()), &
+        "mixed large right-hand side solution")
+    matrix = diag_to_csr([0.5d0, 0.5d0])
+    call work%factor(matrix, flag)
+    call check(flag == LA_NO_ERROR, "overflowing solution factor")
+    call work%solve_prepared(rhs2, x2, flag)
+    call check(flag == LA_CONVERGENCE_ERROR, "overflowing solution status")
     matrix = create_csr_matrix(2, 2, [1,1,2], [1,2,2], [1.0d0, 1.0d0, 1.0d0])
     matrix%column_indices(2) = matrix%column_indices(1)
     call work%factor(matrix, flag)

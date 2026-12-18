@@ -342,7 +342,7 @@ subroutine sparse_solve_prepared(this, b, x, flag, applications, tolerance)
     integer, intent(out), optional :: applications
     real(real64), intent(in), optional :: tolerance
     integer :: n, ierr
-    real(real64) :: solve_tolerance, rhs_scale, safe_rhs_norm, max_scaled_value
+    real(real64) :: solve_tolerance, rhs_scale, safe_rhs_norm, max_scaled_value, rhs_multiplier
     real(real64), allocatable :: solution(:), rhs(:)
     type(iterative_solver_info) :: info
 
@@ -382,7 +382,9 @@ subroutine sparse_solve_prepared(this, b, x, flag, applications, tolerance)
     safe_rhs_norm = sqrt(huge(1.0d0) / real(n, real64))
     if (maxval(abs(rhs)) > safe_rhs_norm) then
         rhs_scale = maxval(abs(rhs))
-        rhs = rhs / rhs_scale
+        rhs_multiplier = 1.0d0 / sqrt(rhs_scale)
+        rhs = rhs * rhs_multiplier
+        rhs = rhs * rhs_multiplier
     end if
     if (associated(this%custom_preconditioner)) then
         if (this%custom_preconditioner%size(1) /= n) return
@@ -402,16 +404,22 @@ subroutine sparse_solve_prepared(this, b, x, flag, applications, tolerance)
     flag = ierr
     if (allocated(solution)) then
         if (rhs_scale > 1.0d0) then
-            max_scaled_value = huge(1.0d0) / rhs_scale
+            max_scaled_value = huge(1.0d0) * rhs_multiplier
+            max_scaled_value = max_scaled_value * rhs_multiplier
             if (any(abs(solution) - max_scaled_value > &
                 16.0d0 * epsilon(1.0d0) * max_scaled_value)) then
                 x = 0.0d0
                 flag = LA_CONVERGENCE_ERROR
                 return
             end if
-            where (abs(solution) > max_scaled_value) solution = sign(max_scaled_value, solution)
+            where (abs(solution) >= (1.0d0 - 16.0d0 * epsilon(1.0d0)) * max_scaled_value)
+                x = sign(huge(1.0d0), solution)
+            elsewhere
+                x = solution * rhs_scale
+            end where
+        else
+            x = solution
         end if
-        x = solution * rhs_scale
         if (.not.all(ieee_is_finite(x))) then
             x = 0.0d0
             flag = LA_CONVERGENCE_ERROR
