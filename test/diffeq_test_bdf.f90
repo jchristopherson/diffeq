@@ -463,7 +463,7 @@ function test_sparse_solver_workspace() result(rst)
     logical :: rst
     type(sparse_solver_workspace) :: work
     type(csr_matrix) :: matrix
-    real(real64) :: rhs3(3), x3(3), rhs2(2), x2(2), rhs6(6), x6(6), concurrent_x(3,8)
+    real(real64) :: rhs3(3), x3(3), rhs2(2), x2(2), rhs6(6), x6(6), concurrent_x(3,8), large_values(5)
     integer :: flag, i, concurrent_flags(8), concurrent_work(8), loose_work, tight_work
 
     rst = .true.
@@ -616,6 +616,15 @@ function test_sparse_solver_workspace() result(rst)
     matrix = diag_to_csr([1.0d0, 1.0d0])
     call work%factor(matrix, flag)
     call check(flag == LA_NO_ERROR, "large right-hand side factor")
+    large_values = [0.99d0 * sqrt(huge(1.0d0) / 2.0d0), 1.01d0 * sqrt(huge(1.0d0) / 2.0d0), &
+        scale(1.0d0, 1021), 0.75d0 * huge(1.0d0), huge(1.0d0)]
+    do i = 1, size(large_values)
+        rhs2 = [large_values(i), -0.5d0 * large_values(i)]
+        call work%solve_prepared(rhs2, x2, flag)
+        call check(flag == LA_NO_ERROR .and. all(ieee_is_finite(x2)), "scaled right-hand side status")
+        call check(all(abs(0.5d0 * x2 - 0.5d0 * rhs2) <= &
+            (0.5d0 * large_values(i)) * work%get_gmres_tolerance()), "scaled right-hand side solution")
+    end do
     rhs2 = huge(1.0d0)
     call work%solve_prepared(rhs2, x2, flag)
     call check(flag == LA_NO_ERROR, "large right-hand side status")

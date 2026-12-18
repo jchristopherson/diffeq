@@ -341,7 +341,7 @@ subroutine sparse_solve_prepared(this, b, x, flag, applications, tolerance)
     integer, intent(out) :: flag
     integer, intent(out), optional :: applications
     real(real64), intent(in), optional :: tolerance
-    integer :: n, ierr
+    integer :: n, ierr, scale_exponent
     real(real64) :: solve_tolerance, rhs_scale, safe_rhs_norm, max_scaled_value, rhs_multiplier
     real(real64), allocatable :: solution(:), rhs(:)
     type(iterative_solver_info) :: info
@@ -381,9 +381,9 @@ subroutine sparse_solve_prepared(this, b, x, flag, applications, tolerance)
     rhs_scale = 1.0d0
     safe_rhs_norm = sqrt(huge(1.0d0) / real(n, real64))
     if (maxval(abs(rhs)) > safe_rhs_norm) then
-        rhs_scale = maxval(abs(rhs))
-        rhs_multiplier = 1.0d0 / sqrt(rhs_scale)
-        rhs = rhs * rhs_multiplier
+        scale_exponent = min(exponent(maxval(abs(rhs))), maxexponent(1.0d0) - 2)
+        rhs_scale = scale(1.0d0, scale_exponent)
+        rhs_multiplier = scale(1.0d0, -scale_exponent)
         rhs = rhs * rhs_multiplier
     end if
     if (associated(this%custom_preconditioner)) then
@@ -405,7 +405,6 @@ subroutine sparse_solve_prepared(this, b, x, flag, applications, tolerance)
     if (allocated(solution)) then
         if (rhs_scale > 1.0d0) then
             max_scaled_value = huge(1.0d0) * rhs_multiplier
-            max_scaled_value = max_scaled_value * rhs_multiplier
             if (any(abs(solution) - max_scaled_value > &
                 16.0d0 * epsilon(1.0d0) * max_scaled_value)) then
                 x = 0.0d0
