@@ -499,8 +499,15 @@ function test_ggl_sparse_multiple_constraints() result(rst)
     dense_model%constraint_jacobian => ggl_three_gradient
     dense_model%constraint_curvature => ggl_three_curvature
     dense_model%mass_matrix => ggl_three_dense_mass
-    sparse_model = dense_model
-    nullify(sparse_model%mass_matrix)
+    ! sparse_model = dense_model
+    ! nullify(sparse_model%mass_matrix)
+    ! Configure the sparse model directly; intrinsic assignment of the container
+    ! deep-copies nested allocatable workspaces, which crashes with ifx.
+    call sparse_model%initialize(3, 2, alpha = 2.0d0, beta = 3.0d0)
+    sparse_model%fcn => ggl_three_force
+    sparse_model%constraints => ggl_three_constraint
+    sparse_model%constraint_jacobian => ggl_three_gradient
+    sparse_model%constraint_curvature => ggl_three_curvature
     sparse_model%sparse_mass_matrix => ggl_three_sparse_mass
     dense_state = [0.1d0, -0.2d0, 1.0d0, 0.3d0, -0.1d0, 0.2d0, &
         0.0d0, 0.0d0, 0.0d0, 0.0d0]
