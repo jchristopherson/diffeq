@@ -33,6 +33,12 @@ program test
     rst = test_multistep_newton_schemes()
         if (.not.rst) flag = max(flag, 65)
 
+    rst = test_bdf_dense_optimizations()
+        if (.not.rst) flag = max(flag, 68)
+
+    rst = test_sparse_newton_reuse()
+        if (.not.rst) flag = max(flag, 67)
+
     rst = test_bdf_newton_integrations()
         if (.not.rst) flag = max(flag, 66)
 

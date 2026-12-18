@@ -23,15 +23,100 @@ $$
 
 When no mass matrix is supplied, $M$ is the identity. The iteration matrix does not require $M$ to be inverted, so `bdf` can solve regular index-1 DAEs with singular mass matrices. Initial conditions should satisfy the algebraic constraints. For a state-dependent mass matrix, the iteration matrix neglects derivatives of the mass matrix; this can affect Newton convergence.
 
-The dense path can use a supplied Jacobian, automatic differentiation, or finite differences. Supplying a sparse Jacobian selects the sparse Newton path, which uses CSR matrices and an ILUT-preconditioned GMRES solve. Sparse Jacobians must currently be provided by the user; automatic sparse Jacobian construction is not yet available. A mass matrix used with the sparse path must also be supplied as a sparse matrix.
+The dense path can use a supplied Jacobian, automatic differentiation, or finite differences. Supplying a sparse Jacobian selects the sparse Newton path, which uses CSR matrices and GMRES with ILUT preconditioning by default. Sparse Jacobians must currently be provided by the user; automatic sparse Jacobian construction is not yet available. A mass matrix used with the sparse path must also be supplied as a sparse matrix.
+
+#### Sparse linear solver selection
+
+Both `bdf` and `rosenbrock` provide `set_sparse_solver` and
+`get_sparse_solver`. The constants are exported by `diffeq`:
+
+| Selection | Method |
+|---|---|
+| `DIFFEQ_SPARSE_DIRECT` | Native general pivoted sparse LU. |
+| `DIFFEQ_SPARSE_GMRES_ILUT` | Restarted GMRES with ILUT preconditioning (default). |
+| `DIFFEQ_SPARSE_GMRES_AMG` | Restarted GMRES with scalar smoothed-aggregation AMG. |
+| `DIFFEQ_SPARSE_PARDISO` | Optional oneMKL PARDISO general sparse solver. |
+
+```fortran
+use diffeq
+type(bdf) :: integrator
+call integrator%set_sparse_solver(DIFFEQ_SPARSE_DIRECT)
+```
+
+Changing iterative settings or assigning a custom Rosenbrock preconditioner
+does not switch a direct solver to GMRES. A custom preconditioner overrides
+the selected built-in GMRES preconditioner until cleared. Direct solves do not
+use the GMRES, ILUT, adaptive-tolerance, or preconditioner-reuse controls.
+Switching solvers invalidates retained factors. Sparse direct solvers have no
+dense rank-revealing fallback and may require substantial memory due to fill.
+ILUT does not pivot and can fail even for nonsingular matrices, including
+systems with a zero pivot. Sparse DAEs such as GGL systems may therefore need
+an explicitly selected direct solver.
+
+AMG requires the **iteration matrix**, not merely the Jacobian or mass
+matrix, to be symmetric positive definite at every setup. This is the caller's
+responsibility; linalg's checks do not prove it. In particular, reverse-time
+integration or a singular mass matrix can violate the requirement.
+
+PARDISO is opt-in at build time: configure CMake with
+`-DDIFFEQ_ENABLE_MKL_PARDISO=ON`. The fetched linalg is built with PARDISO;
+an installed linalg must itself have been built with
+`LINALG_ENABLE_MKL_PARDISO=ON`. Linalg 4.1 requires 64-bit Windows or Linux,
+Intel Fortran, Intel OpenMP and oneMKL, including its runtime libraries.
+PARDISO is not available in the fpm build. Selecting it in a build without
+support stops with an explicit error. PARDISO handles alias when enclosing
+integrators are copied; do not copy an integrator while its PARDISO factors
+are live. See linalg's PARDISO documentation for threading and lifetime details.
 
 #### Newton corrector schemes
 
 The default is `DIFFEQ_MODIFIED_NEWTON_SOLVE`. At the start of each corrector it reuses the iteration matrix and factors from the last converged modified Newton step when the step size is within a relative band of the step at which they were built (`set_jacobian_step_band`, default 0.3), the order is unchanged, and fewer than `set_jacobian_max_reuse` steps (default 20) have reused them. Otherwise it builds a new matrix. Within a corrector, if the residual fails to decrease by the refactor ratio, the matrix is rebuilt at the current iterate. Reuse changes only the convergence rate, not the solution, because the residual is always evaluated at the current step size. If modified Newton does not converge, full Newton restarts from the predictor and rebuilds the matrix at every iteration.
 
-Dense systems can instead select `DIFFEQ_QUASI_NEWTON_SOLVE`, a good-Broyden method that retains the approximate matrix and its QR factors across corrector calls, updates them using residual differences, and rebuilds when the residual fails to decrease by the refactor ratio. A failed Broyden attempt retries with modified Newton, then full Newton. Broyden factors are invalidated for a new integration, dimension or scheme change, sparse solve, or failed attempt. When invoking the corrector directly on a different problem, call `reset_newton_matrix` first.
+For sparse solves, each matrix rebuild prepares direct factors or a CSR operator
+and selected GMRES preconditioner. These are reused while the iteration matrix
+is retained, including across modified-Newton steps. A GMRES preconditioner
+remains fixed during each solve.
 
-Dense QR solves, used when LU is rejected, factor the matrix once with DGEQP3 and reuse that factorization for later solves of the same matrix while it is full rank. Rank-deficient matrices call DGELSY on every solve.
+LINALG chooses parallel ILUT triangular levels based on estimated work.
+Use `set_sparse_parallel_work` to change its minimum work threshold and
+`get_sparse_parallel_work` to read it. The default comes from LINALG (262144
+in v4.1.0); zero disables the work threshold but retains LINALG's minimum
+level-width and runtime checks. Changing the threshold invalidates retained
+sparse Newton factors. Negative values are rejected.
+
+`set_sparse_ilu_drop_tolerance` controls ILUT dropping (finite and
+nonnegative; default `0.01`), and changing it rebuilds the
+preconditioner on the next corrector. `set_sparse_gmres_tolerance` controls
+the relative true-residual tolerance of the linear solve (from machine epsilon
+inclusive to one exclusive; default `1e-8`). Their
+corresponding `get_` methods return the current settings. Larger values may
+reduce linear-solver work, but can also slow or prevent Newton convergence;
+check accuracy and total solve time on the actual problem.
+
+Two additional sparse controls are disabled by default:
+
+- `set_sparse_preconditioner_reuse(.true.)` permits modified Newton to retain
+  the preconditioner when its iteration matrix is rebuilt. The operator is updated
+  for the new matrix, and the preconditioner stays fixed during each GMRES
+  solve. A GMRES convergence failure with reused factors is retried once with
+  fresh factors; after a successful solve, factors are refreshed if applications
+  exceed `max(12, 2 * reference)`, where `reference` is the first nonzero
+  application count after factorization. Factors are discarded for reuse at
+  the start of an integration, after a failed corrector, when dimensions change,
+  or when ILUT settings change.
+- `set_sparse_adaptive_gmres(.true.)` uses an initial relative GMRES tolerance
+  of 0.01. When the nonlinear residual decreases, it uses
+  `min(0.01, 0.5*(r_current/r_previous)**2)`; otherwise it uses 0.01. The
+  configured GMRES tolerance is a lower bound. A failed adaptive corrector
+  restarts with full Newton and the configured tolerance.
+
+The corresponding `get_` methods return the selected settings. Both controls
+can change convergence work, and adaptive GMRES can change the numerical
+trajectory. Check accuracy and total solve time on the actual problem.
+
+Dense systems can instead select `DIFFEQ_QUASI_NEWTON_SOLVE`, a good-Broyden method that retains the approximate matrix and its QR factors across corrector calls and rebuilds when the residual fails to decrease by the refactor ratio. Otherwise, when a correction reduces the residual to at most 10% of its previous value, the method keeps the existing factors; for slower progress it applies a rank-one update using the residual difference. This can change the convergence trajectory and is not always faster. A failed Broyden attempt retries with modified Newton, then full Newton. Broyden factors are invalidated for a new integration, dimension or scheme change, sparse solve, or failed attempt. When invoking the corrector directly on a different problem, call `reset_newton_matrix` first.
+
+Dense full and modified Newton use LU with a condition estimate and residual check, falling back to rank-revealing QR when necessary. Dense QR solves factor the matrix once with DGEQP3 and reuse that factorization for later solves of the same matrix while it is full rank. Rank-deficient matrices call DGELSY on every solve.
 
 Select `DIFFEQ_FULL_NEWTON_SOLVE` to use full Newton directly. A sparse Jacobian always uses sparse modified or full Newton; selecting Broyden starts with modified Newton instead. Each fallback gets its own `set_newton_step_limit` iteration budget and starts from the original predictor. Convergence uses the update norm relative to `max(1,norm2(y))`, controlled by `set_newton_tolerance`. The residual progress test governs matrix refresh for modified and quasi-Newton. Its ratio (default 0.9) is set with `set_newton_refactor_ratio` and read with `get_newton_refactor_ratio`. It does not change the integration error tolerance.
 Fallbacks do not change the selected scheme. Each new corrector attempt starts with the selected scheme again (or modified Newton for a sparse Broyden selection), including after a rejected step; there is no waiting period for successful steps. A failed Broyden attempt invalidates its cached approximation, so its next attempt builds a fresh matrix. If every applicable corrector attempt fails, BDF rejects the step and retries with a smaller step size.
@@ -42,6 +127,9 @@ call integrator%set_linear_solver_scheme(DIFFEQ_QUASI_NEWTON_SOLVE)
 ```
 
 Custom `newton_multistep_integrator` subclasses can override `evaluate_corrector_rhs` to evaluate the negative corrector residual without rebuilding the Jacobian. Its compatibility implementation calls the existing system builder, so subclasses that do not override it still work but cannot avoid Jacobian evaluations during matrix reuse.
+
+See the [benchmark README](../../benchmarks/README.md) for sparse BDF and
+parallel Jacobian benchmarks and results.
 
 ### Choosing and Configuring an Integrator
 

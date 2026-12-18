@@ -8,6 +8,7 @@ A modern Fortran library providing an object-oriented approach to solving and ex
 ## Documentation
 - [Fortran API Documentation](https://jchristopherson.github.io/diffeq/).
 - [C API Documentation](https://jchristopherson.github.io/diffeq/c-api/).
+- [Benchmarks](benchmarks/README.md).
 
 ## Capabilities
 | Capability | Summary |
@@ -133,6 +134,7 @@ integrators:
 | `model%set_thread_count(n)` | Sets the maximum OpenMP thread count for AD or finite-difference Jacobian calculations (default 1). The RHS callback must be thread-safe when using multiple threads. |
 | `model%jacobian` | Supplies $J = \partial f / \partial y$. Takes precedence over AD and finite differences; otherwise the selected RHS callback determines the differentiation method. |
 | `model%mass_matrix` | Supplies $M(x,y)$ for a system written as $M y' = f(x,y)$. It is supported by the Rosenbrock, Kennedy-Carpenter, BDF, and Adams solvers. Only Adams requires $M$ to be nonsingular. |
+| `model%sparse_jacobian` / `model%sparse_mass_matrix` | Supply CSR matrices to BDF or Rosenbrock. Rosenbrock requires its sparse mass matrix to be constant in time and state. See [sparse Rosenbrock systems](src/singlestep/README.md#sparse-rosenbrock-systems). |
 | `model%event_function` / `model%event_function_aware` | Supplies one or more event values; DIFFEQ locates zero crossings and stops the solve at a detected event. Set the number of event values with `model%set_event_equation_count(count)`. |
 | `integrator%solve(model, x, y0, store_iv, err, args)` | Integrates from `x(1)` to `x(size(x))` using initial state `y0`. The optional `store_iv` defaults to true; set it to false when restarting at an event already present in the result buffer. `err` and `args` are optional; pass them by keyword. |
 | `integrator%get_solution()` | Returns an $N \times (n+1)$ array with the independent variable in column 1 and state values in columns 2 through $n+1$. |
@@ -145,6 +147,7 @@ integrators:
 | `set_step_size_control_parameter` | Sets the PI controller parameter used by the Kennedy-Carpenter solvers. Rosenbrock and the multi-step solvers use their own step-size estimators. |
 | `set_maximum_order` / `get_maximum_order` | Bound the order of a multi-step solver. A request above what the method supports is clamped rather than rejected. |
 | `set_newton_step_limit` / `set_newton_tolerance` | Govern the Newton iteration used by `bdf` and the Kennedy-Carpenter solvers. For the Kennedy-Carpenter solvers the defaults are 12 iterations and a tolerance of $10^{-8}$; the effective tolerance is further capped at 1% of the smallest integration tolerance so that the Newton error stays below the local error estimate. |
+| `set_midpoint_dense_output` | Enables optional auxiliary substeps for Kennedy-Carpenter dense output and event localization; disabled by default. |
 | `set_maximum_step_size` / `set_minimum_step_size` | Bound adaptive step sizes. |
 | `set_allow_overshoot` | Controls whether a final integration step may pass the requested endpoint and be interpolated back. |
 
@@ -220,6 +223,14 @@ initialization also use a time seed to obtain partial $\partial f/\partial x$
 in one callback evaluation. The container uses autodiff's reusable workspace
 and `jacobian` routine.
 
+Repeated evaluations at the same numerical inputs must describe the same function regardless of
+derivative seeds. When using multiple threads, the RHS callback (`fcn` or
+`fcn_ad`) must be thread-safe, including any code it calls: avoid
+unsynchronized logging, counters, mutable shared data, or other side effects.
+Do not concurrently use the same container for separate solves or Jacobian
+requests.
+
+### Parallel Jacobian Evaluation
 OpenMP is required by both the CMake and fpm builds. AD and finite-difference
 Jacobians are serial by default. Call `model%set_thread_count(n)` with a
 positive integer to evaluate columns in parallel; `model%get_thread_count()`
@@ -233,34 +244,6 @@ Ordinary RHS and time-derivative evaluations remain serial. An explicit
 Jacobian is unaffected by this setting. Parallelism is usually useful for
 larger, more expensive models; thread overhead can outweigh its benefit for
 small systems.
-
-Optional `args` are `intent(in)` and forwarded unchanged. Repeated evaluations
-at the same numerical inputs must describe the same function regardless of
-derivative seeds. When using multiple threads, the RHS callback (`fcn` or
-`fcn_ad`) must be thread-safe, including any code it calls: avoid
-unsynchronized logging, counters, mutable shared data, or other side effects.
-Do not concurrently use the same container for separate solves or Jacobian
-requests.
-
-For direct Jacobian evaluation, pass `err=status` to `compute_jacobian` to
-receive a failure; omit it to stop on failure. Parallel evaluations report the
-lowest-numbered failing column after the workers finish. Callbacks used in
-parallel must be thread-safe.
-
-`statistics%function_evaluations` counts actual RHS callback invocations,
-including N calls per AD Jacobian, N+1 per finite-difference Jacobian, and one
-per partial time derivative. An explicit Jacobian contributes one
-`jacobian_evaluations` entry and no library-managed RHS calls. Calls made
-internally by user-written Jacobian code are not tracked. These are counts of
-evaluations, not estimates of equal computational cost.
-
-For direct container use, `compute_jacobian` and `compute_rhs` accept real
-inputs for either representation. `get_jacobian_function_evaluations()` reports
-the RHS calls made by the last `compute_jacobian`, initially zero.
-`compute_time_derivative(x, y, f, dfdx, args)` computes partial time dependence;
-for a real callback, supply the already evaluated `f(x,y)` for forward
-differencing. Container extensions overriding Jacobian evaluation should
-override the evaluation-count query when they perform additional RHS work.
 
 ### Status-aware callbacks
 
@@ -345,6 +328,25 @@ back from an overshoot, prepares dense output automatically. The
 must not infer availability solely from the number of requested output points.
 RK853 preparation requires three additional RHS evaluations per prepared step;
 subsequent `evaluate_dense` calls require no RHS evaluations for any solver.
+
+For Kennedy-Carpenter solvers, `call solver%set_midpoint_dense_output(.true.)`
+opts into auxiliary error-controlled substeps whenever dense output is needed,
+including for events. For ODEs and nonsingular mass matrices, two cubic
+Hermite pieces meet at the computed midpoint. For singular mass matrices, a
+quartic uses three auxiliary interior states rather than algebraic stage
+derivatives. This costs additional implicit solves and may change Jacobian
+refreshes and the adaptive trajectory. Reported RHS and Jacobian evaluations
+and stage factorizations include auxiliary work; successful and failed step
+counts refer to the main integration. The configured step limit bounds the
+auxiliary attempts for each main step, and auxiliary steps may be shorter than
+the configured minimum main step. Callback or auxiliary-step failures are
+reported through the usual solver status. Changing the option invalidates any
+prepared interpolant.
+
+The local integration tolerances control the auxiliary steps, **not the
+interpolation error**; neither interpolant guarantees that nonlinear DAE
+constraints hold between computed states. Check dense-output and event accuracy
+for the problem at hand, and reduce the maximum step size when necessary.
 
 The interpolant is invalidated when another step is attempted, a new solve
 starts, `clear_buffer` is called, the explicit preparation setting is set, or
@@ -645,7 +647,9 @@ program example
 end program
 ```
 
-One run of the complete example reports the following results; numerical results and work counts may vary with the build and platform:
+One run of the complete example with GNU Fortran 15.2, a debug build and
+single-threaded Intel MKL on Windows reports the following results; numerical
+results and work counts may vary with the build and platform:
 
 ```txt
 RUNGE_KUTTA_23:
@@ -695,19 +699,19 @@ TSITOURAS 4/5:
     102 Failed Steps
     4362 Function Evaluations
 BDF (Modified Newton Iteration):
-    1592 Solution Points
-    1591 Successful Steps
-    58 Failed Steps
-    261 Jacobian Evaluations
-    10075 Function Evaluations
-    261 Matrix Factorizations
+    1605 Solution Points
+    1604 Successful Steps
+    73 Failed Steps
+    269 Jacobian Evaluations
+    10276 Function Evaluations
+    269 Matrix Factorizations
 BDF (Quasi-Newton Iteration):
-    1593 Solution Points
-    1592 Successful Steps
+    1589 Solution Points
+    1588 Successful Steps
     62 Failed Steps
-    18 Jacobian Evaluations
-    9662 Function Evaluations
-    18 Matrix Factorizations
+    20 Jacobian Evaluations
+    10198 Function Evaluations
+    20 Matrix Factorizations
 BDF (Full-Newton Iteration):
     1584 Solution Points
     1583 Successful Steps
@@ -728,7 +732,7 @@ Function evaluations and matrix factorizations make the cost comparison more inf
 
 For example, `rosenbrock` reports 1137 matrix factorizations but only 1100 Jacobian evaluations in this run. The counters describe distinct operations rather than interchangeable estimates of implicit-solver work. BDF happens to report equal Jacobian-evaluation and factorization counts in each run, whereas the Kennedy-Carpenter methods reuse a single Jacobian across many steps and refactor only when the step size changes; that equality should not be assumed for every method.
 
-For BDF, the default modified Newton method reuses its matrix within a corrector and refreshes it when progress falters. Dense Broyden also retains an approximation across correctors and applies rank-one updates; full Newton rebuilds at each iteration. In this run Broyden uses 18 Jacobian evaluations and factorizations, compared with 261 for modified Newton and 3276 for full Newton, but takes more failed steps. Broyden's rank-one QR updates are work in addition to the reported factorizations. A failed Broyden attempt retries modified and then full Newton; modified Newton falls back to full Newton. Sparse Jacobians use modified or full Newton, not Broyden. These are counts for this particular problem, not a guarantee of relative speed or accuracy. See [Newton corrector schemes](src/multistep/README.md#newton-corrector-schemes) for details.
+For BDF, the default modified Newton method reuses its matrix within a corrector and refreshes it when progress falters. Dense Broyden also retains an approximation across correctors and applies rank-one updates; full Newton rebuilds at each iteration. In this run Broyden uses 20 Jacobian evaluations and factorizations, compared with 269 for modified Newton and 3276 for full Newton; their failed-step counts are 62, 73 and 59, respectively. Broyden's rank-one QR updates are work in addition to the reported factorizations. A failed Broyden attempt retries modified and then full Newton; modified Newton falls back to full Newton. Sparse Jacobians use modified or full Newton, not Broyden. These are counts for this particular problem, not a guarantee of relative speed or accuracy. See [Newton corrector schemes](src/multistep/README.md#newton-corrector-schemes) for details.
 
 These fallbacks apply only to the current corrector attempt: they do not change the selected scheme. The next attempt starts with that scheme again, even if the previous step was rejected; it does not wait for a run of successful steps. After a failed Broyden attempt, its cached approximation is discarded and rebuilt when Broyden is next tried. If all applicable corrector attempts fail, BDF rejects the step and retries with a smaller step size.
 
@@ -746,8 +750,9 @@ Here is a list of external code libraries utilized by this library.  The CMake b
 - [autodiff](https://github.com/jchristopherson/autodiff) (dual numbers and parallel Jacobian calculations)
 - OpenMP (Fortran compiler/runtime support, required)
 
-CMake finds installed LINALG and autodiff packages or fetches reference
-versions. An installed autodiff package must be built with
+CMake requires LINALG 4.1.0 or newer and finds installed LINALG and autodiff
+packages or fetches reference versions. The fpm manifest selects LINALG
+v4.1.0. An installed autodiff package must be built with
 `AUTODIFF_ENABLE_OPENMP=ON` to support parallel Jacobians. The fetched version
 has OpenMP enabled. OpenMP is a public link dependency and is discovered by
 the installed DIFFEQ CMake package as well. The fpm manifest declares both

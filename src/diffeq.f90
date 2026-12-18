@@ -23,6 +23,8 @@ module diffeq
     use iso_fortran_env
     use diffeq_base
     use diffeq_multistep
+    use diffeq_sparse_workspace, only : DIFFEQ_SPARSE_DIRECT, DIFFEQ_SPARSE_GMRES_ILUT, &
+        DIFFEQ_SPARSE_GMRES_AMG, DIFFEQ_SPARSE_PARDISO
     use diffeq_bdf
     use diffeq_pece
     use diffeq_rosenbrock

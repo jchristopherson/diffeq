@@ -1,5 +1,5 @@
 name = "diffeq"
-version = "3.4.1"
+version = "3.5.0"
 license = "MIT"
 author = "Jason Christopherson"
 maintainer = "Jason Christopherson"
@@ -16,9 +16,13 @@ source-form = "default"
 implicit-external = true
 
 [dependencies]
-linalg = { git = "https://github.com/jchristopherson/linalg" }
+linalg = { git = "https://github.com/jchristopherson/linalg", tag = "v4.1.0" }
 autodiff = { git = "https://github.com/jchristopherson/autodiff" }
 openmp = "*"
+
+[preprocess]
+[preprocess.cpp]
+suffixes = ["f90"]
 
 [dev-dependencies]
 fortran_test_helper = { git = "https://github.com/jchristopherson/fortran_test_helper" }
@@ -28,6 +32,7 @@ library = true
 
 [build]
 link = ["blas", "lapack"]
+external-modules = ["linalg_pardiso"]
 auto-executables = false
 auto-examples = false
 auto-tests = false
@@ -46,6 +51,11 @@ main = "diffeq_ad_integration_tests.f90"
 name = "diffeq_dense_output_tests"
 source-dir = "test"
 main = "diffeq_dense_output_tests.f90"
+
+[[test]]
+name = "diffeq_rosenbrock_sparse_tests"
+source-dir = "test"
+main = "diffeq_rosenbrock_sparse_tests.f90"
 
 [[test]]
 name = "diffeq_c_api_tests"

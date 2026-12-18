@@ -231,7 +231,7 @@ module diffeq_index_reduction
         !! An optional inherited `sparse_mass_matrix` receives q of length N
         !! and writes the physical N-by-N sparse mass. A dense mass callback,
         !! if assigned, takes precedence; otherwise the mass defaults to
-        !! identity. Sparse physical mass solves use ILUT-preconditioned GMRES.
+        !! identity. Sparse physical mass solves use GMRES with ILUT by default.
         !! The augmented sparse matrix diag(I,M,0,0) is assembled internally.
         !! A sparse `sparse_jacobian` must, like
         !! `jacobian`, differentiate the complete augmented RHS.
@@ -242,7 +242,8 @@ module diffeq_index_reduction
         real(real64), private :: m_alpha = 1.0d0
         real(real64), private :: m_beta = 1.0d0
         type(ggl_rhs_workspace), private, allocatable :: m_rhs_work(:)
-        type(ggl_initial_workspace), private :: m_initial_work
+        type(ggl_initial_workspace), private, allocatable :: m_initial_work
+        type(sparse_solver_workspace), private :: m_sparse_options
         procedure(dae_algebraic_constraints), pointer, public, nopass :: constraints => null()
             !! Required callback receiving N coordinates q and writing M
             !! autonomous position residuals g(q), including off-manifold values.
@@ -260,6 +261,14 @@ module diffeq_index_reduction
     contains
         procedure :: initialize => ggl_initialize
         procedure :: set_stabilization_parameters => ggl_set_stabilization
+        procedure :: get_sparse_solver => ggl_get_sparse_solver
+        procedure :: set_sparse_solver => ggl_set_sparse_solver
+        procedure :: get_sparse_gmres_tolerance => ggl_get_sparse_gmres_tolerance
+        procedure :: set_sparse_gmres_tolerance => ggl_set_sparse_gmres_tolerance
+        procedure :: get_sparse_ilu_drop_tolerance => ggl_get_sparse_ilu_drop_tolerance
+        procedure :: set_sparse_ilu_drop_tolerance => ggl_set_sparse_ilu_drop_tolerance
+        procedure :: get_sparse_parallel_work => ggl_get_sparse_parallel_work
+        procedure :: set_sparse_parallel_work => ggl_set_sparse_parallel_work
         procedure :: get_state_count => ggl_state_count
         procedure :: has_mass_matrix => ggl_has_mass
         procedure :: has_sparse_mass_matrix => ggl_has_sparse_mass
@@ -318,13 +327,11 @@ subroutine ggl_initialize(this, coordinate_count, constraint_count, alpha, beta)
         !! in inverse independent-variable units. Zero disables the respective
         !! damping term without disabling the differentiated constraint.
     real(real64) :: position_rate, velocity_rate
-    type(ggl_initial_workspace) :: empty_work
-
     if (coordinate_count < 1 .or. constraint_count < 1 .or. &
         constraint_count > coordinate_count) error stop DIFFEQ_INVALID_INPUT_ERROR
     if (coordinate_count /= this%m_coordinates .or. constraint_count /= this%m_constraints) then
         if (allocated(this%m_rhs_work)) deallocate(this%m_rhs_work)
-        this%m_initial_work = empty_work
+        if (allocated(this%m_initial_work)) deallocate(this%m_initial_work)
     end if
     this%m_coordinates = coordinate_count
     this%m_constraints = constraint_count
@@ -351,6 +358,55 @@ subroutine ggl_set_stabilization(this, alpha, beta)
     if (alpha < 0.0d0 .or. beta < 0.0d0) error stop DIFFEQ_INVALID_INPUT_ERROR
     this%m_alpha = alpha
     this%m_beta = beta
+end subroutine
+
+! ------------------------------------------------------------------------------
+pure function ggl_get_sparse_solver(this) result(value)
+    class(ggl_container), intent(in) :: this
+    integer :: value
+    value = this%m_sparse_options%get_solver()
+end function
+
+subroutine ggl_set_sparse_solver(this, value)
+    class(ggl_container), intent(inout) :: this
+    integer, intent(in) :: value
+    call this%m_sparse_options%set_solver(value)
+end subroutine
+
+pure function ggl_get_sparse_gmres_tolerance(this) result(value)
+    class(ggl_container), intent(in) :: this
+    real(real64) :: value
+    value = this%m_sparse_options%get_gmres_tolerance()
+end function
+
+subroutine ggl_set_sparse_gmres_tolerance(this, value)
+    class(ggl_container), intent(inout) :: this
+    real(real64), intent(in) :: value
+    call this%m_sparse_options%set_gmres_tolerance(value)
+end subroutine
+
+pure function ggl_get_sparse_ilu_drop_tolerance(this) result(value)
+    class(ggl_container), intent(in) :: this
+    real(real64) :: value
+    value = this%m_sparse_options%get_drop_tolerance()
+end function
+
+subroutine ggl_set_sparse_ilu_drop_tolerance(this, value)
+    class(ggl_container), intent(inout) :: this
+    real(real64), intent(in) :: value
+    call this%m_sparse_options%set_drop_tolerance(value)
+end subroutine
+
+pure function ggl_get_sparse_parallel_work(this) result(value)
+    class(ggl_container), intent(in) :: this
+    integer :: value
+    value = this%m_sparse_options%get_min_parallel_work()
+end function
+
+subroutine ggl_set_sparse_parallel_work(this, value)
+    class(ggl_container), intent(inout) :: this
+    integer, intent(in) :: value
+    call this%m_sparse_options%set_min_parallel_work(value)
 end subroutine
 
 ! ------------------------------------------------------------------------------
@@ -861,6 +917,7 @@ subroutine ggl_initialize_multipliers(this, x, y, args, err)
     coordinates = this%m_coordinates
     constraints = this%m_constraints
     physical = 2 * coordinates
+    if (.not.allocated(this%m_initial_work)) allocate(this%m_initial_work)
     associate(work => this%m_initial_work)
     if (.not.allocated(work%position)) then
         allocate(work%position(constraints), work%rhs(size(y)), &
@@ -950,6 +1007,10 @@ subroutine ggl_sparse_physical_solve(this, x, q, rhs, work, err, args)
         err = ode_callback_error(DIFFEQ_INVALID_INPUT_ERROR)
         return
     end if
+    call work%sparse_solver%set_solver(this%m_sparse_options%get_solver())
+    call work%sparse_solver%set_gmres_tolerance(this%m_sparse_options%get_gmres_tolerance())
+    call work%sparse_solver%set_drop_tolerance(this%m_sparse_options%get_drop_tolerance())
+    call work%sparse_solver%set_min_parallel_work(this%m_sparse_options%get_min_parallel_work())
     if (.not.allocated(work%sparse_solution)) allocate(work%sparse_solution(n))
     call work%sparse_solver%factor(work%sparse_mass, flag)
     if (flag == LA_SINGULAR_MATRIX_ERROR) flag = DIFFEQ_SINGULAR_MATRIX_ERROR

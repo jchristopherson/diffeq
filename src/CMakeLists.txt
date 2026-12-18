@@ -50,11 +50,14 @@ if (NOT autodiff_FOUND)
         GIT_TAG "origin/main"
         GIT_REPOSITORY "https://github.com/jchristopherson/autodiff"
     )
+    set(_diffeq_parent_shared_libs ${BUILD_SHARED_LIBS})
     set(_diffeq_build_testing ${BUILD_TESTING})
     set(BUILD_TESTING OFF)
+    set(BUILD_SHARED_LIBS OFF)
     set(AUTODIFF_ENABLE_OPENMP ON)
     FetchContent_MakeAvailable(autodiff)
     set(BUILD_TESTING ${_diffeq_build_testing})
+    set(BUILD_SHARED_LIBS ${_diffeq_parent_shared_libs})
     set(AUTODIFF_LIBRARIES autodiff)
     set(BUILD_AUTODIFF TRUE)
 else()
@@ -62,14 +65,22 @@ else()
     set(BUILD_AUTODIFF FALSE)
 endif()
 
-find_package(linalg 4.0 QUIET)
+option(DIFFEQ_ENABLE_MKL_PARDISO "Enable the optional linalg PARDISO backend" OFF)
+if (DIFFEQ_ENABLE_MKL_PARDISO)
+    set(LINALG_ENABLE_MKL_PARDISO ON)
+endif()
+find_package(linalg 4.1 QUIET)
 if (NOT linalg_FOUND)
     message(STATUS "LINALG could not be found.  A reference version will be employed.")
     FetchContent_Declare(
         linalg
+        GIT_TAG "v4.1.0"
         GIT_REPOSITORY "https://github.com/jchristopherson/linalg"
     )
+    set(_diffeq_build_testing ${BUILD_TESTING})
+    set(BUILD_TESTING OFF)
     FetchContent_MakeAvailable(linalg)
+    set(BUILD_TESTING ${_diffeq_build_testing})
     set(LINALG_LIBRARIES linalg)
     set(BUILD_LINALG TRUE)
 else()
@@ -79,6 +90,10 @@ endif()
 
 # Build
 add_library(${PROJECT_NAME} ${DIFFEQ_SOURCES})
+set_source_files_properties(${dir}/diffeq_sparse_workspace.f90 PROPERTIES Fortran_PREPROCESS ON)
+if (DIFFEQ_ENABLE_MKL_PARDISO)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE DIFFEQ_HAVE_MKL_PARDISO)
+endif()
 target_link_libraries(
     ${PROJECT_NAME}
     PUBLIC
@@ -94,8 +109,10 @@ if (OpenMP_Fortran_FOUND)
         target_compile_options(${PROJECT_NAME} PUBLIC $<$<COMPILE_LANGUAGE:Fortran>:-fopenmp>)
         target_link_options(${PROJECT_NAME} PUBLIC $<$<LINK_LANGUAGE:Fortran>:-fopenmp>)
     elseif (CMAKE_Fortran_COMPILER_ID MATCHES "Intel|IntelLLVM")
-        target_compile_options(${PROJECT_NAME} PUBLIC $<$<COMPILE_LANGUAGE:Fortran>:-qopenmp>)
-        target_link_options(${PROJECT_NAME} PUBLIC $<$<LINK_LANGUAGE:Fortran>:-qopenmp>)
+        if (NOT WIN32)
+            target_compile_options(${PROJECT_NAME} PUBLIC $<$<COMPILE_LANGUAGE:Fortran>:-qopenmp>)
+            target_link_options(${PROJECT_NAME} PUBLIC $<$<LINK_LANGUAGE:Fortran>:-qopenmp>)
+        endif()
     elseif (MSVC)
         target_compile_options(${PROJECT_NAME} PUBLIC $<$<COMPILE_LANGUAGE:Fortran>:/openmp>)
         target_link_options(${PROJECT_NAME} PUBLIC $<$<LINK_LANGUAGE:Fortran>:/openmp>)

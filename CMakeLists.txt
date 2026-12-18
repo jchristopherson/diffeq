@@ -3,10 +3,10 @@ cmake_minimum_required(VERSION 3.24)
 project(
     diffeq
     LANGUAGES Fortran C CXX
-    VERSION 3.4.1
+    VERSION 3.5.0
 )
 set(CMAKE_Fortran_STANDARD 2018)
-set(CMAKE_Fortran_STNADARD_REQUIRED TRUE)
+set(CMAKE_Fortran_STANDARD_REQUIRED TRUE)
 
 # Confgiure everything
 add_subdirectory(configure)
@@ -35,4 +35,9 @@ option(BUILD_DIFFEQ_EXAMPLES "Build DIFFEQ examples")
 message(STATUS "Build DIFFEQ examples: ${BUILD_DIFFEQ_EXAMPLES}")
 if (BUILD_DIFFEQ_EXAMPLES)
     add_subdirectory(examples)
+endif()
+
+option(BUILD_DIFFEQ_BENCHMARKS "Build DIFFEQ benchmarks" OFF)
+if (BUILD_DIFFEQ_BENCHMARKS)
+    add_subdirectory(benchmarks)
 endif()

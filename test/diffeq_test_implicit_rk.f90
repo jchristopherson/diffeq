@@ -44,11 +44,15 @@ contains
 ! ------------------------------------------------------------------------------
 function test_dense_solver_workspace() result(rst)
     !! Check LU, rank-revealing fallback, resizing, and failed factorization.
+    use, intrinsic :: ieee_arithmetic, only : ieee_is_finite, ieee_get_flag, &
+        ieee_set_flag, ieee_support_flag, ieee_overflow
     logical :: rst
     type(dense_solver_workspace) :: workspace
     real(real64) :: matrix(2,2), invalid(2,3), rhs(2), result(2)
     real(real64) :: matrix3(3,3), rhs3(3), result3(3)
-    integer :: info
+    real(real64) :: matrix4(4,4), rhs4(4), result4(4), expected4(4), scale, large, small
+    integer :: info, k
+    logical :: overflowed
 
     rst = .true.
     matrix = reshape([2.0d0, 0.0d0, 0.0d0, 3.0d0], [2,2])
@@ -89,6 +93,60 @@ function test_dense_solver_workspace() result(rst)
     rst = rst .and. info == 0
     call workspace%solve(rhs, result, info)
     rst = rst .and. info == 0 .and. abs(result(2)) < 1.0d-12
+
+    matrix4 = reshape([4.0d0, -0.5d0, 0.25d0, 0.75d0, &
+        1.0d0, 5.0d0, -0.75d0, 0.25d0, &
+        -0.25d0, 0.5d0, 6.0d0, -1.0d0, &
+        0.5d0, -0.25d0, 1.0d0, 7.0d0], [4,4])
+    expected4 = [1.0d0, -2.0d0, 3.0d0, -4.0d0]
+    do k = 1, 2
+        if (k == 1) then
+            scale = 1.0d-140
+        else
+            scale = 1.0d140
+        end if
+        call workspace%factor(scale * matrix4, info)
+        rst = rst .and. info == 0
+        rhs4 = matmul(scale * matrix4, expected4)
+        call workspace%solve(rhs4, result4, info)
+        rst = rst .and. info == 0 .and. all(abs(result4 - expected4) < 1.0d-12)
+        rhs4 = 0.0d0
+        call workspace%solve(rhs4, result4, info)
+        rst = rst .and. info == 0 .and. all(abs(result4) < 1.0d-12)
+    end do
+
+    ! A new factorization must replace row sums from the previous matrix.
+    matrix = 0.0d0
+    matrix(1,1) = 1.0d200
+    matrix(2,2) = 1.0d200
+    call workspace%factor(matrix, info)
+    rst = rst .and. info == 0
+    matrix(1,1) = 1.0d-200
+    matrix(2,2) = 1.0d-200
+    call workspace%factor(matrix, info)
+    rst = rst .and. info == 0
+    do k = 1, 2
+        rhs = [real(k,real64), -1.0d0]
+        if (ieee_support_flag(ieee_overflow)) call ieee_set_flag(ieee_overflow, .false.)
+        call workspace%solve(rhs, result, info)
+        if (ieee_support_flag(ieee_overflow)) then
+            call ieee_get_flag(ieee_overflow, overflowed)
+            rst = rst .and. .not.overflowed
+        end if
+        rst = rst .and. info == 0 .and. all(abs(result * 1.0d-200 - rhs) < 1.0d-12)
+    end do
+
+    large = 0.6d0 * huge(1.0d0)
+    small = 0.01d0 * large
+    matrix = reshape([large, small, -large, small], [2,2])
+    rhs = [0.0d0, 4.0d0*small]
+    call workspace%factor(matrix, info)
+    rst = rst .and. info == 0
+    call workspace%solve(rhs, result, info)
+    if (info == 0) then
+        rst = rst .and. all(ieee_is_finite(result))
+        if (all(ieee_is_finite(result))) rst = rst .and. all(abs(result - 2.0d0) < 1.0d-10)
+    end if
 
     invalid = 0.0d0
     call workspace%factor(invalid, info)
@@ -227,6 +285,14 @@ function test_ggl_container() result(rst)
     state(3) = 0.0d0
     state(1) = state(1) + 0.01d0
     rst = rst .and. .not.mdl%validate_initial_conditions(0.0d0, state, 1.0d-6, args)
+    state = [args%length, 0.0d0, 0.0d0, 0.5d0, 0.0d0, 0.0d0]
+    call mdl%initialize(2, 1)
+    call mdl%initialize_multipliers(0.0d0, state, args)
+    rst = rst .and. abs(state(5) - args%mass * 0.25d0 / (2.0d0 * args%length**2)) < 1.0d-12
+    call mdl%initialize(1, 1)
+    call mdl%initialize(2, 1)
+    call mdl%initialize_multipliers(0.0d0, state, args)
+    rst = rst .and. abs(state(5) - args%mass * 0.25d0 / (2.0d0 * args%length**2)) < 1.0d-12
     if (.not.rst) print *, "TEST FAILED: test_ggl_container"
 end function
 
@@ -425,6 +491,7 @@ function test_ggl_sparse_multiple_constraints() result(rst)
     logical :: rst
     type(ggl_container) :: dense_model, sparse_model
     real(real64) :: dense_state(10), sparse_state(10), dense_rhs(10), sparse_rhs(10)
+    integer :: method
 
     call dense_model%initialize(3, 2, alpha = 2.0d0, beta = 3.0d0)
     dense_model%fcn => ggl_three_force
@@ -432,21 +499,38 @@ function test_ggl_sparse_multiple_constraints() result(rst)
     dense_model%constraint_jacobian => ggl_three_gradient
     dense_model%constraint_curvature => ggl_three_curvature
     dense_model%mass_matrix => ggl_three_dense_mass
-    sparse_model = dense_model
-    nullify(sparse_model%mass_matrix)
+    ! sparse_model = dense_model
+    ! nullify(sparse_model%mass_matrix)
+    ! Configure the sparse model directly; intrinsic assignment of the container
+    ! deep-copies nested allocatable workspaces, which crashes with ifx.
+    call sparse_model%initialize(3, 2, alpha = 2.0d0, beta = 3.0d0)
+    sparse_model%fcn => ggl_three_force
+    sparse_model%constraints => ggl_three_constraint
+    sparse_model%constraint_jacobian => ggl_three_gradient
+    sparse_model%constraint_curvature => ggl_three_curvature
     sparse_model%sparse_mass_matrix => ggl_three_sparse_mass
     dense_state = [0.1d0, -0.2d0, 1.0d0, 0.3d0, -0.1d0, 0.2d0, &
         0.0d0, 0.0d0, 0.0d0, 0.0d0]
-    sparse_state = dense_state
     call dense_model%initialize_multipliers(0.0d0, dense_state)
-    call sparse_model%initialize_multipliers(0.0d0, sparse_state)
     call dense_model%compute_rhs(0.0d0, dense_state, dense_rhs, err=callback_err)
     if (callback_err%error_flag /= 0) error stop callback_err%error_flag
-    call sparse_model%compute_rhs(0.0d0, sparse_state, sparse_rhs, err=callback_err)
-    if (callback_err%error_flag /= 0) error stop callback_err%error_flag
-    rst = maxval(abs(sparse_state - dense_state)) < 1.0d-10
-    rst = rst .and. maxval(abs(sparse_rhs - dense_rhs)) < 1.0d-10
-    rst = rst .and. maxval(abs(sparse_rhs(7:10))) < 1.0d-10
+    rst = sparse_model%get_sparse_solver() == DIFFEQ_SPARSE_GMRES_ILUT
+    rst = rst .and. sparse_model%get_sparse_ilu_drop_tolerance() == 0.01d0
+    rst = rst .and. sparse_model%get_sparse_gmres_tolerance() == 1.0d-8
+    call sparse_model%set_sparse_gmres_tolerance(1.0d-12)
+    call sparse_model%set_sparse_ilu_drop_tolerance(0.01d0)
+    call sparse_model%set_sparse_parallel_work(0)
+    do method = DIFFEQ_SPARSE_DIRECT, DIFFEQ_SPARSE_GMRES_AMG
+        call sparse_model%set_sparse_solver(method)
+        sparse_state = dense_state
+        sparse_state(7:10) = 0.0d0
+        call sparse_model%initialize_multipliers(0.0d0, sparse_state)
+        call sparse_model%compute_rhs(0.0d0, sparse_state, sparse_rhs, err=callback_err)
+        if (callback_err%error_flag /= 0) error stop callback_err%error_flag
+        rst = rst .and. maxval(abs(sparse_state - dense_state)) < 1.0d-10
+        rst = rst .and. maxval(abs(sparse_rhs - dense_rhs)) < 1.0d-10
+        rst = rst .and. maxval(abs(sparse_rhs(7:10))) < 1.0d-10
+    end do
     if (.not.rst) print *, "TEST FAILED: test_ggl_sparse_multiple_constraints"
 end function
 
@@ -467,6 +551,7 @@ function test_ggl_workspace_reuse() result(rst)
         if (scenario == 2) then
             nullify(model%mass_matrix)
             model%sparse_mass_matrix => ggl_test_sparse_mass
+            call model%set_sparse_solver(DIFFEQ_SPARSE_GMRES_AMG)
         end if
         state = [1.51d0, 0.1d0, 0.01d0, 0.2d0, 0.0d0, 0.0d0]
         call model%initialize_multipliers(0.0d0, state, args)
@@ -527,6 +612,7 @@ function test_ggl_sparse_bdf() result(rst)
     call sparse_solver%set_absolute_tolerance(1.0d-9)
     call sparse_solver%set_relative_tolerance(1.0d-9)
     call sparse_solver%set_maximum_step_size(0.01d0)
+    call sparse_solver%set_sparse_solver(DIFFEQ_SPARSE_DIRECT)
     do scenario = 1, 4
         call configure_ggl_test_model(dense_model)
         call configure_ggl_test_model(sparse_model)

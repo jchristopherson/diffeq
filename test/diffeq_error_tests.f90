@@ -16,6 +16,7 @@
 program diffeq_error_tests
     use diffeq
     use linalg, only : csr_matrix, diag_to_csr
+    use, intrinsic :: ieee_arithmetic, only : ieee_value, ieee_quiet_nan
     implicit none
 
     character(len=32) :: test_name
@@ -73,6 +74,22 @@ program diffeq_error_tests
         call bdf_integrator%set_step_limit(1)
         call bdf_integrator%set_maximum_step_size(1.0d-3)
         call bdf_integrator%solve(mdl, [0.0d0, 1.0d0], [0.0d0])
+    case ("bdf_negative_parallel_work")
+        call bdf_integrator%set_sparse_parallel_work(-1)
+    case ("bdf_invalid_sparse_solver")
+        call bdf_integrator%set_sparse_solver(-1)
+    case ("bdf_unavailable_pardiso")
+        call bdf_integrator%set_sparse_solver(DIFFEQ_SPARSE_PARDISO)
+    case ("bdf_negative_ilu_drop")
+        call bdf_integrator%set_sparse_ilu_drop_tolerance(-1.0d0)
+    case ("bdf_nan_ilu_drop")
+        call bdf_integrator%set_sparse_ilu_drop_tolerance(ieee_value(0.0d0, ieee_quiet_nan))
+    case ("bdf_small_gmres_tol")
+        call bdf_integrator%set_sparse_gmres_tolerance(0.0d0)
+    case ("bdf_large_gmres_tol")
+        call bdf_integrator%set_sparse_gmres_tolerance(1.0d0)
+    case ("bdf_nan_gmres_tol")
+        call bdf_integrator%set_sparse_gmres_tolerance(ieee_value(0.0d0, ieee_quiet_nan))
     case ("adams_step_exhaustion")
         mdl%fcn => constant_ode
         call adams_integrator%set_step_limit(1)
