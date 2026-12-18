@@ -176,7 +176,7 @@ jobs:
       - name: Verify PARDISO test is registered and passes
         if: matrix.compiler == 'intel'
         working-directory: build
-        run: ctest --output-on-failure --no-tests=error -C ${{ env.BUILD_TYPE }} -R "^diffeq_pardiso_sparse_tests$" --verbose -g -traceback
+        run: ctest --output-on-failure --no-tests=error -C ${{ env.BUILD_TYPE }} -R "^diffeq_pardiso_sparse_tests$" --verbose
 
       - name: Install with CMake
         run: cmake --install build --prefix ${{ github.workspace }}/install --config ${{ env.BUILD_TYPE }}
