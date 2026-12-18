@@ -19,7 +19,7 @@ module diffeq_test_bdf
     use diffeq
     use fortran_test_helper
     use diffeq_models
-    use linalg, only : csr_matrix, msr_matrix, create_csr_matrix, diag_to_csr, lu_factor, pgmres_solve
+    use linalg, only : csr_matrix, create_csr_matrix, diag_to_csr
     use linalg_errors, only : LA_NO_ERROR, LA_INVALID_INPUT_ERROR, LA_SINGULAR_MATRIX_ERROR, LA_MATRIX_FORMAT_ERROR, &
         LA_NOT_INITIALIZED_ERROR, LA_CONVERGENCE_ERROR
     use diffeq_sparse_workspace, only : sparse_solver_workspace
@@ -463,10 +463,8 @@ function test_sparse_solver_workspace() result(rst)
     logical :: rst
     type(sparse_solver_workspace) :: work
     type(csr_matrix) :: matrix
-    type(msr_matrix) :: factors
     real(real64) :: rhs3(3), x3(3), rhs2(2), x2(2), rhs6(6), x6(6), concurrent_x(3,8)
-    real(real64), allocatable :: reference(:)
-    integer :: flag, i, concurrent_flags(8), concurrent_work(8), ju2(2), reference_flag, loose_work, tight_work
+    integer :: flag, i, concurrent_flags(8), concurrent_work(8), loose_work, tight_work
 
     rst = .true.
     call check(work%get_solver() == DIFFEQ_SPARSE_GMRES_ILUT, "default ILUT solver")
@@ -616,22 +614,14 @@ function test_sparse_solver_workspace() result(rst)
     call work%solve_prepared(rhs2, x2, flag)
     call check(flag == LA_NOT_INITIALIZED_ERROR, "singular factor invalidates operator")
     matrix = diag_to_csr([1.0d0, 1.0d0])
-    call lu_factor(matrix, factors, ju2, droptol=work%get_drop_tolerance(), flag=flag)
-    call check(flag == LA_NO_ERROR, "reference factor")
     call work%factor(matrix, flag)
     call check(flag == LA_NO_ERROR, "large right-hand side factor")
     rhs2 = huge(1.0d0)
-    call pgmres_solve(matrix, factors, ju2, rhs2, reference, im=2, &
-        tol=work%get_gmres_tolerance(), maxits=200, flag=reference_flag)
     call work%solve_prepared(rhs2, x2, flag)
-    print *, "workspace output, finite:", x2, all(ieee_is_finite(x2))
-    print *, "workspace scaled residual:", 1.0d0 - x2 / huge(1.0d0)
-    if (allocated(reference)) then
-        print *, "reference output, finite:", reference, all(ieee_is_finite(reference))
-        print *, "reference scaled residual:", 1.0d0 - reference / huge(1.0d0)
-    end if
-    call check(flag == reference_flag, "large right-hand side status matches reference")
-    if (flag /= reference_flag) print *, "workspace status, reference status:", flag, reference_flag
+    call check(flag == LA_NO_ERROR, "large right-hand side status")
+    call check(all(ieee_is_finite(x2)), "large right-hand side output is finite")
+    call check(maxval(abs(x2 / huge(1.0d0) - 1.0d0)) <= work%get_gmres_tolerance(), &
+        "large right-hand side solution")
     matrix = create_csr_matrix(2, 2, [1,1,2], [1,2,2], [1.0d0, 1.0d0, 1.0d0])
     matrix%column_indices(2) = matrix%column_indices(1)
     call work%factor(matrix, flag)

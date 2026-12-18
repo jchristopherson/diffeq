@@ -342,8 +342,8 @@ subroutine sparse_solve_prepared(this, b, x, flag, applications, tolerance)
     integer, intent(out), optional :: applications
     real(real64), intent(in), optional :: tolerance
     integer :: n, ierr
-    real(real64) :: solve_tolerance
-    real(real64), allocatable :: solution(:)
+    real(real64) :: solve_tolerance, rhs_scale, safe_rhs_norm, max_scaled_value
+    real(real64), allocatable :: solution(:), rhs(:)
     type(iterative_solver_info) :: info
 
     n = size(b)
@@ -377,30 +377,45 @@ subroutine sparse_solve_prepared(this, b, x, flag, applications, tolerance)
         .not.associated(this%custom_preconditioner)) return
     flag = LA_MATRIX_DIMENSION_ERROR
     if (this%op%size(1) /= n) return
+    rhs = b
+    rhs_scale = 1.0d0
+    safe_rhs_norm = sqrt(huge(1.0d0) / real(n, real64))
+    if (maxval(abs(rhs)) > safe_rhs_norm) then
+        rhs_scale = maxval(abs(rhs))
+        rhs = rhs / rhs_scale
+    end if
     if (associated(this%custom_preconditioner)) then
         if (this%custom_preconditioner%size(1) /= n) return
-        call gmres_solve(this%op, b, solution, preconditioner=this%custom_preconditioner, &
+        call gmres_solve(this%op, rhs, solution, preconditioner=this%custom_preconditioner, &
             im=min(n,50), tol=solve_tolerance, maxits=200, flag=ierr, info=info)
     else if (allocated(this%amg)) then
         if (this%amg%size(1) /= n) return
-        call gmres_solve(this%op, b, solution, preconditioner=this%amg, &
+        call gmres_solve(this%op, rhs, solution, preconditioner=this%amg, &
             im=min(n,50), tol=solve_tolerance, maxits=200, flag=ierr, info=info)
     else
         if (this%preconditioner%size(1) /= n) return
-        call gmres_solve(this%op, b, solution, preconditioner=this%preconditioner, &
+        call gmres_solve(this%op, rhs, solution, preconditioner=this%preconditioner, &
             im=min(n,50), tol=solve_tolerance, maxits=200, flag=ierr, info=info)
     end if
     if (present(applications)) applications = info%preconditioner_applications
-    if (maxval(abs(b)) == huge(1.0d0)) then
-        print *, "GMRES status, backend status:", ierr, info%backend_status
-        print *, "GMRES RHS finite, norm finite:", all(ieee_is_finite(b)), ieee_is_finite(norm2(b))
-        if (allocated(solution)) print *, "GMRES output:", solution
-    end if
     if (ierr == LA_INVALID_OPERATION_ERROR .or. info%backend_status /= 0) ierr = LA_CONVERGENCE_ERROR
-    if (ierr == LA_INVALID_INPUT_ERROR) then
-        if (.not.ieee_is_finite(norm2(b))) ierr = LA_CONVERGENCE_ERROR
-    end if
     flag = ierr
-    if (allocated(solution)) x = solution
+    if (allocated(solution)) then
+        if (rhs_scale > 1.0d0) then
+            max_scaled_value = huge(1.0d0) / rhs_scale
+            if (any(abs(solution) - max_scaled_value > &
+                16.0d0 * epsilon(1.0d0) * max_scaled_value)) then
+                x = 0.0d0
+                flag = LA_CONVERGENCE_ERROR
+                return
+            end if
+            where (abs(solution) > max_scaled_value) solution = sign(max_scaled_value, solution)
+        end if
+        x = solution * rhs_scale
+        if (.not.all(ieee_is_finite(x))) then
+            x = 0.0d0
+            flag = LA_CONVERGENCE_ERROR
+        end if
+    end if
 end subroutine
 end module
