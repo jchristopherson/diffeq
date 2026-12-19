@@ -113,6 +113,10 @@ target_link_libraries(ad_example diffeq diffeq_example_models ${fplot_LIBRARY})
 add_executable(sparse_bdf_example sparse_bdf_example.f90)
 target_link_libraries(sparse_bdf_example diffeq ${fplot_LIBRARY})
 
+# Custom Sparse Solver Example
+add_executable(custom_sparse_solver_example custom_sparse_solver_example.f90)
+target_link_libraries(custom_sparse_solver_example diffeq ${fplot_LIBRARY})
+
 # Adams Example
 add_executable(adams_example adams_example.f90)
 target_link_libraries(adams_example diffeq diffeq_example_models ${fplot_LIBRARY})
@@ -122,6 +126,14 @@ add_executable(sparse_ggl_example sparse_ggl_example.f90)
 target_link_libraries(sparse_ggl_example diffeq ${fplot_LIBRARY})
 
 if (${BUILD_SHARED_LIBS} AND WIN32)
+    add_custom_command(
+        TARGET custom_sparse_solver_example
+        POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy
+        $<FILTER:$<TARGET_RUNTIME_DLLS:custom_sparse_solver_example>,EXCLUDE,mkl_[^/]*\\.dll$>
+        $<TARGET_FILE_DIR:custom_sparse_solver_example>
+        COMMAND_EXPAND_LISTS
+    )
     add_custom_command(
         TARGET stiff_integrator_example
         POST_BUILD

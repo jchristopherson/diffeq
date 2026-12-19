@@ -143,7 +143,9 @@ Custom setup calls are not counted as matrix factorizations; application-count
 refresh heuristics apply only to built-in GMRES. See the diagonal test solver
 in [diffeq_rosenbrock_sparse_tests.f90](../../test/diffeq_rosenbrock_sparse_tests.f90).
 This interface does not add matrix-free or distributed assembly, and is not
-exposed by the C API.
+exposed by the C API. For a commented BDF example with an explicit finite-element
+mass matrix and a custom tridiagonal solver, see
+[custom_sparse_solver_example.f90](../../examples/custom_sparse_solver_example.f90).
 
 #### Newton corrector schemes
 
@@ -219,7 +221,18 @@ For a broader comparison, see [Choosing an Integrator](../../README.md#choosing-
 
 ### Examples
 
-The examples below are located in the top-level [examples/](../../examples) folder and use fplot to display their results.
+The examples below are located in the top-level [examples/](../../examples) folder and use fplot to display or save their results.
+
+#### Custom Sparse Solver: Finite-Element Diffusion
+
+[custom_sparse_solver_example.f90](../../examples/custom_sparse_solver_example.f90)
+integrates a one-dimensional heat equation with BDF, a consistent sparse
+finite-element mass matrix, and an educational custom tridiagonal direct
+solver. It checks the result against the exact discrete eigenmode decay. The
+example writes `custom_sparse_solver_example.png` in the working directory;
+an optional first command-line argument supplies a different output path.
+
+![Finite-element diffusion using a custom sparse solver](../../images/custom_sparse_solver_example.png?raw=true)
 
 #### Sparse BDF: Heat Equation
 
