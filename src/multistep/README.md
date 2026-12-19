@@ -68,6 +68,83 @@ support stops with an explicit error. PARDISO handles alias when enclosing
 integrators are copied; do not copy an integrator while its PARDISO factors
 are live. See linalg's PARDISO documentation for threading and lifetime details.
 
+#### Custom sparse linear solvers
+
+Both `bdf` and `rosenbrock` can use a user-defined Fortran solver instead of
+the built-in sparse workspace. Extend `sparse_linear_solver` from `diffeq` and
+implement these deferred bindings (argument names and intents must match):
+
+```fortran
+subroutine prepare(this, a, allow_reuse, status, reused)
+    class(my_sparse_solver), intent(inout) :: this
+    type(csr_matrix), intent(in) :: a
+    logical, intent(in) :: allow_reuse
+    integer, intent(out) :: status
+    logical, intent(out) :: reused
+end subroutine
+
+subroutine solve(this, b, x, rtol, status)
+    class(my_sparse_solver), intent(inout) :: this
+    real(real64), intent(in) :: b(:), rtol
+    real(real64), intent(out) :: x(:)
+    integer, intent(out) :: status
+end subroutine
+```
+
+`a` is the current square, one-based `linalg` CSR **iteration matrix**
+`c*M - J`, not the Jacobian alone. It is valid only during `prepare`; copy or
+convert it if needed later. The solver must solve with this matrix even when
+reusing setup from an older matrix. `allow_reuse` permits (but does not require)
+retaining numerical setup such as a preconditioner; `reused` must be true only
+when potentially stale numerical setup was actually retained. When reuse is
+disallowed, refresh numerical setup; valid symbolic analysis may be reused.
+An integration starts with reuse disallowed. Repeated `solve` calls can follow
+one `prepare`, with different right-hand sides or tolerances.
+
+On success, `solve` must return a finite `x` satisfying
+`norm2(a*x - b) <= rtol*norm2(b)` for the prepared matrix; for zero `b`, return
+a zero residual. The backend is responsible for this guarantee, including
+roundoff or conditioning limitations; diffeq does not recompute the residual.
+Return `DIFFEQ_SPARSE_SUCCESS`, `DIFFEQ_SPARSE_NONCONVERGENCE` for a numerical
+failure, or `DIFFEQ_SPARSE_FAILURE` for an invalid input or backend failure.
+Any other status is treated as a backend failure. Outputs are undefined on
+failure. If a solve fails to converge after reported numerical reuse, diffeq
+prepares fresh numerical setup and retries once. BDF can then retry its Newton
+corrector or reject a step; fatal backend failures are reported through `err`.
+
+Install a configured solver by transferring an allocated polymorphic object:
+
+```fortran
+use diffeq
+class(sparse_linear_solver), allocatable :: linear
+type(bdf) :: integrator
+allocate(my_sparse_solver :: linear)
+! Configure the concrete object with SELECT TYPE if needed.
+call integrator%set_custom_sparse_solver(linear)  ! linear is now unallocated
+call integrator%solve(model, times, initial, err=status)
+call integrator%clear_custom_sparse_solver()       ! restores the built-in selection
+```
+
+The integrator owns and deallocates the solver on replacement, clear, or
+destruction. An unallocated argument is an error. `has_custom_sparse_solver()`
+reports whether one is installed. Calling `set_sparse_solver` also removes the
+custom solver, even when selecting the same built-in value; `get_sparse_solver`
+reports the retained built-in selection. Do not copy an integrator containing
+a custom solver with non-copyable resources or aliased handles, and do not use
+the same mutable resources in concurrent integrations.
+
+`set_sparse_linear_tolerance` and `get_sparse_linear_tolerance` are aliases
+for the existing GMRES tolerance controls and set the tolerance passed to the
+custom solver. BDF's `set_sparse_adaptive_gmres` also applies to custom solvers.
+`set_sparse_preconditioner_reuse` controls the reuse permission. ILUT/GMRES
+implementation settings and Rosenbrock's custom preconditioner apply only to
+the built-in solver and remain configured while a custom solver is installed.
+Custom setup calls are not counted as matrix factorizations; application-count
+refresh heuristics apply only to built-in GMRES. See the diagonal test solver
+in [diffeq_rosenbrock_sparse_tests.f90](../../test/diffeq_rosenbrock_sparse_tests.f90).
+This interface does not add matrix-free or distributed assembly, and is not
+exposed by the C API.
+
 #### Newton corrector schemes
 
 The default is `DIFFEQ_MODIFIED_NEWTON_SOLVE`. At the start of each corrector it reuses the iteration matrix and factors from the last converged modified Newton step when the step size is within a relative band of the step at which they were built (`set_jacobian_step_band`, default 0.3), the order is unchanged, and fewer than `set_jacobian_max_reuse` steps (default 20) have reused them. Otherwise it builds a new matrix. Within a corrector, if the residual fails to decrease by the refactor ratio, the matrix is rebuilt at the current iterate. Reuse changes only the convergence rate, not the solution, because the residual is always evaluated at the current step size. If modified Newton does not converge, full Newton restarts from the predictor and rebuilds the matrix at every iteration.

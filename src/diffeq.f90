@@ -24,7 +24,8 @@ module diffeq
     use diffeq_base
     use diffeq_multistep
     use diffeq_sparse_workspace, only : DIFFEQ_SPARSE_DIRECT, DIFFEQ_SPARSE_GMRES_ILUT, &
-        DIFFEQ_SPARSE_GMRES_AMG, DIFFEQ_SPARSE_PARDISO
+        DIFFEQ_SPARSE_GMRES_AMG, DIFFEQ_SPARSE_PARDISO, sparse_linear_solver, &
+        DIFFEQ_SPARSE_SUCCESS, DIFFEQ_SPARSE_NONCONVERGENCE, DIFFEQ_SPARSE_FAILURE
     use diffeq_bdf
     use diffeq_pece
     use diffeq_rosenbrock
