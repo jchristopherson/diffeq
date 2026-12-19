@@ -27,7 +27,7 @@ module diffeq_rosenbrock
     use diffeq_errors
     use linalg
     use diffeq_dense_workspace, only : dense_solver_workspace
-    use diffeq_sparse_workspace, only : sparse_solver_workspace, sparse_preconditioner
+    use diffeq_sparse_workspace, only : sparse_solver_workspace, sparse_preconditioner, sparse_linear_solver
     use linalg_errors, only : LA_NO_ERROR, LA_CONVERGENCE_ERROR
     implicit none
     private 
@@ -114,6 +114,14 @@ module diffeq_rosenbrock
             !! Gets the sparse linear solver selection.
         procedure, public :: set_sparse_solver => rbrk_set_sparse_solver
             !! Selects sparse direct, GMRES/ILUT, GMRES/AMG, or optional PARDISO.
+        procedure, public :: set_custom_sparse_solver => rbrk_set_custom_sparse_solver
+            !! Transfers ownership of a custom sparse linear solver.
+        procedure, public :: clear_custom_sparse_solver => rbrk_clear_custom_sparse_solver
+            !! Restores the selected built-in sparse solver.
+        procedure, public :: has_custom_sparse_solver => rbrk_has_custom_sparse_solver
+            !! Reports whether a custom sparse solver is installed.
+        procedure, public :: get_sparse_linear_tolerance => rbrk_get_sparse_gmres_tolerance
+        procedure, public :: set_sparse_linear_tolerance => rbrk_set_sparse_gmres_tolerance
         procedure, public :: get_sparse_preconditioner_reuse => rbrk_get_sparse_preconditioner_reuse
             !! Gets whether preconditioners can be reused across matrix changes.
         procedure, public :: set_sparse_preconditioner_reuse => rbrk_set_sparse_preconditioner_reuse
@@ -206,7 +214,7 @@ subroutine rbrk_form_matrix(this, prevs, sys, h, x, y, f, args, err)
 
     ! Local Variables
     integer :: i, n, flag
-    logical :: usemass, massDependent, sparse, sparseMass
+    logical :: usemass, massDependent, sparse, sparseMass, reused
     real(real64) :: fac
     
     ! Initialization
@@ -309,16 +317,21 @@ subroutine rbrk_form_matrix(this, prevs, sys, h, x, y, f, args, err)
 
     ! Factor the equations
     if (sparse) then
-        if (this%m_sparseLinear%is_iterative() .and. this%m_reuseSparsePreconditioner .and. &
+        if ((this%m_sparseLinear%is_iterative() .or. this%m_sparseLinear%is_custom()) .and. &
+            this%m_reuseSparsePreconditioner .and. &
             this%m_sparsePreconditionerReady) then
-            call this%m_sparseLinear%prepare_matrix(this%m_sparseA, flag)
-            this%m_sparsePreconditionerStale = flag == LA_NO_ERROR
+            call this%m_sparseLinear%prepare_matrix(this%m_sparseA, flag, reused)
+            this%m_sparsePreconditionerStale = flag == LA_NO_ERROR .and. reused
         else
             call rbrk_factor_sparse(this, flag)
         end if
         if (flag /= LA_NO_ERROR) then
             this%m_sparsePreconditionerReady = .false.
-            err = ode_callback_error(DIFFEQ_INVALID_OPERATION_ERROR, .false.)
+            if (this%m_sparseLinear%is_custom() .and. flag == LA_CONVERGENCE_ERROR) then
+                err = ode_callback_error(DIFFEQ_CONVERGENCE_ERROR, .false.)
+            else
+                err = ode_callback_error(DIFFEQ_INVALID_OPERATION_ERROR, .false.)
+            end if
             return
         end if
     else
@@ -537,7 +550,7 @@ subroutine rbrk_factor_sparse(this, flag)
     this%m_sparsePreconditionerReady = flag == LA_NO_ERROR
     this%m_sparsePreconditionerStale = .false.
     this%m_sparseReferenceApplications = 0
-    if (flag == LA_NO_ERROR .and. &
+    if (flag == LA_NO_ERROR .and. .not.this%m_sparseLinear%is_custom() .and. &
         (.not.this%m_customPreconditioner .or. .not.this%m_sparseLinear%is_iterative())) &
         call this%log_matrix_factorization()
 end subroutine
@@ -715,6 +728,26 @@ subroutine rbrk_set_sparse_solver(this, value)
     call this%m_sparseLinear%set_solver(value)
     this%m_sparsePreconditionerReady = .false.
 end subroutine
+
+subroutine rbrk_set_custom_sparse_solver(this, solver)
+    class(rosenbrock), intent(inout) :: this
+    class(sparse_linear_solver), allocatable, intent(inout) :: solver
+    call this%m_sparseLinear%set_custom_solver(solver)
+    this%m_sparsePreconditionerReady = .false.
+    this%m_sparsePreconditionerStale = .false.
+end subroutine
+
+subroutine rbrk_clear_custom_sparse_solver(this)
+    class(rosenbrock), intent(inout) :: this
+    call this%m_sparseLinear%clear_custom_solver()
+    this%m_sparsePreconditionerReady = .false.
+    this%m_sparsePreconditionerStale = .false.
+end subroutine
+
+pure logical function rbrk_has_custom_sparse_solver(this) result(value)
+    class(rosenbrock), intent(in) :: this
+    value = this%m_sparseLinear%is_custom()
+end function
 
 subroutine rbrk_set_sparse_parallel_work(this, value)
     class(rosenbrock), intent(inout) :: this

@@ -49,7 +49,7 @@ module diffeq_multistep
         solve_triangular_system
     use linalg_errors, only : LA_NO_ERROR, LA_CONVERGENCE_ERROR
     use diffeq_dense_workspace, only : dense_solver_workspace
-    use diffeq_sparse_workspace, only : sparse_solver_workspace
+    use diffeq_sparse_workspace, only : sparse_solver_workspace, sparse_linear_solver
     implicit none
     private
     public :: multistep_integrator
@@ -274,6 +274,14 @@ module diffeq_multistep
             !! Gets the sparse linear solver selection.
         procedure, public :: set_sparse_solver => mi_set_sparse_solver
             !! Selects sparse direct, GMRES/ILUT, GMRES/AMG, or optional PARDISO.
+        procedure, public :: set_custom_sparse_solver => mi_set_custom_sparse_solver
+            !! Transfers ownership of a custom sparse linear solver.
+        procedure, public :: clear_custom_sparse_solver => mi_clear_custom_sparse_solver
+            !! Restores the selected built-in sparse solver.
+        procedure, public :: has_custom_sparse_solver => mi_has_custom_sparse_solver
+            !! Reports whether a custom sparse solver is installed.
+        procedure, public :: get_sparse_linear_tolerance => mi_get_sparse_gmres_tolerance
+        procedure, public :: set_sparse_linear_tolerance => mi_set_sparse_gmres_tolerance
         procedure, public :: get_sparse_preconditioner_reuse => mi_get_sparse_preconditioner_reuse
             !! Gets whether the GMRES preconditioner may be reused after a matrix rebuild.
         procedure, public :: set_sparse_preconditioner_reuse => mi_set_sparse_preconditioner_reuse
@@ -590,6 +598,24 @@ subroutine mi_set_sparse_solver(this, value)
     this%m_sparsePreconditionerReady = .false.
 end subroutine
 
+subroutine mi_set_custom_sparse_solver(this, solver)
+    class(newton_multistep_integrator), intent(inout) :: this
+    class(sparse_linear_solver), allocatable, intent(inout) :: solver
+    call this%m_sparseSolver%set_custom_solver(solver)
+    call this%reset_newton_matrix()
+end subroutine
+
+subroutine mi_clear_custom_sparse_solver(this)
+    class(newton_multistep_integrator), intent(inout) :: this
+    call this%m_sparseSolver%clear_custom_solver()
+    call this%reset_newton_matrix()
+end subroutine
+
+pure logical function mi_has_custom_sparse_solver(this) result(value)
+    class(newton_multistep_integrator), intent(in) :: this
+    value = this%m_sparseSolver%is_custom()
+end function
+
 subroutine mi_set_sparse_parallel_work(this, value)
     !! Sets the nonnegative ILUT work threshold and invalidates retained factors.
     !! Zero removes the work threshold, but not linalg's width and runtime checks.
@@ -822,19 +848,20 @@ subroutine mi_refactor_sparse(this, flag)
     this%m_sparsePreconditionerReady = flag == LA_NO_ERROR
     this%m_sparsePreconditionerStale = .false.
     this%m_sparseReferenceApplications = 0
-    if (flag == LA_NO_ERROR) call this%log_matrix_factorization()
+    if (flag == LA_NO_ERROR .and. .not.this%m_sparseSolver%is_custom()) call this%log_matrix_factorization()
 end subroutine
 
 subroutine mi_prepare_sparse_operator(this, modified, flag)
     class(newton_multistep_integrator), intent(inout) :: this
     logical, intent(in) :: modified
     integer, intent(out) :: flag
+    logical :: reused
 
-    if (modified .and. this%m_sparseSolver%is_iterative() .and. &
+    if (modified .and. (this%m_sparseSolver%is_iterative() .or. this%m_sparseSolver%is_custom()) .and. &
         this%m_reuseSparsePreconditioner .and. this%m_sparsePreconditionerReady) then
-        call this%m_sparseSolver%prepare_matrix(this%m_jac, flag)
+        call this%m_sparseSolver%prepare_matrix(this%m_jac, flag, reused)
         if (flag == LA_NO_ERROR) then
-            this%m_sparsePreconditionerStale = .true.
+            this%m_sparsePreconditionerStale = reused
         else
             this%m_sparsePreconditionerReady = .false.
         end if
@@ -877,6 +904,7 @@ subroutine mi_sparse_newton_iteration(this, sys, h, x, ypred, ynew, converged, m
 
     ! Initialization
     converged = .false.
+    err = ode_callback_error()
     n = size(ypred)
     nmax = this%get_newton_step_limit()
     tol = this%get_newton_tolerance()
@@ -900,7 +928,11 @@ subroutine mi_sparse_newton_iteration(this, sys, h, x, ypred, ynew, converged, m
                 return
             end if
             call mi_prepare_sparse_operator(this, modified, flag)
-            if (flag /= 0) exit
+            if (flag /= 0) then
+                if (this%m_sparseSolver%is_custom() .and. flag /= LA_CONVERGENCE_ERROR) &
+                    err = ode_callback_error(DIFFEQ_INVALID_OPERATION_ERROR, .false.)
+                exit
+            end if
             rebuilt = .true.
         else
             call this%evaluate_corrector_rhs(sys, h, x + h, ynew, this%m_rhs, args = args, err = err)
@@ -922,7 +954,11 @@ subroutine mi_sparse_newton_iteration(this, sys, h, x, ypred, ynew, converged, m
                 return
             end if
             call mi_prepare_sparse_operator(this, modified, flag)
-            if (flag /= 0) exit
+            if (flag /= 0) then
+                if (this%m_sparseSolver%is_custom() .and. flag /= LA_CONVERGENCE_ERROR) &
+                    err = ode_callback_error(DIFFEQ_INVALID_OPERATION_ERROR, .false.)
+                exit
+            end if
             rebuilt = .true.
             residual = norm2(this%m_rhs)
             if (.not.ieee_is_finite(residual)) exit
@@ -937,10 +973,14 @@ subroutine mi_sparse_newton_iteration(this, sys, h, x, ypred, ynew, converged, m
         call this%m_sparseSolver%solve_prepared(this%m_rhs, this%m_dir, flag, applications, linear_tol)
         if (flag == LA_CONVERGENCE_ERROR .and. this%m_sparsePreconditionerStale) then
             call mi_refactor_sparse(this, flag)
-            if (flag /= LA_NO_ERROR) exit
-            call this%m_sparseSolver%solve_prepared(this%m_rhs, this%m_dir, flag, applications, linear_tol)
+            if (flag == LA_NO_ERROR) &
+                call this%m_sparseSolver%solve_prepared(this%m_rhs, this%m_dir, flag, applications, linear_tol)
         end if
-        if (flag /= 0) exit
+        if (flag /= 0) then
+            if (this%m_sparseSolver%is_custom() .and. flag /= LA_CONVERGENCE_ERROR) &
+                err = ode_callback_error(DIFFEQ_INVALID_OPERATION_ERROR, .false.)
+            exit
+        end if
         if (.not.this%m_sparsePreconditionerStale .and. this%m_sparseReferenceApplications == 0 .and. &
             applications > 0) this%m_sparseReferenceApplications = applications
         ! Refresh only between solves so GMRES sees a fixed preconditioner.

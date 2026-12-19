@@ -50,6 +50,9 @@ represent regular index-1 DAEs; consistent initial states are required.
 The sparse path uses GMRES with ILUT preconditioning by default. See
 [sparse linear solver selection](../multistep/README.md#sparse-linear-solver-selection)
 for GMRES/ILUT, GMRES/AMG and optional PARDISO choices and their requirements.
+The same documentation describes the opt-in
+[custom sparse linear solver interface](../multistep/README.md#custom-sparse-linear-solvers)
+shared with BDF; the built-in solver remains the default.
 It has no dense QR fallback: failures are reported through `err`, or stop execution
 if `err` is omitted. When GMRES is selected, `set_sparse_parallel_work`,
 `set_sparse_ilu_drop_tolerance`, and `set_sparse_gmres_tolerance` configure

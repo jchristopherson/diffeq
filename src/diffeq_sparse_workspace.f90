@@ -15,11 +15,23 @@ module diffeq_sparse_workspace
         LA_INVALID_OPERATION_ERROR, LA_CONVERGENCE_ERROR
     implicit none
     private
-    public :: sparse_solver_workspace, sparse_preconditioner
+    public :: sparse_solver_workspace, sparse_preconditioner, sparse_linear_solver
     public :: DIFFEQ_SPARSE_DIRECT, DIFFEQ_SPARSE_GMRES_ILUT, DIFFEQ_SPARSE_GMRES_AMG, DIFFEQ_SPARSE_PARDISO
+    public :: DIFFEQ_SPARSE_SUCCESS, DIFFEQ_SPARSE_NONCONVERGENCE, DIFFEQ_SPARSE_FAILURE
 
     integer, parameter :: DIFFEQ_SPARSE_DIRECT = 1, DIFFEQ_SPARSE_GMRES_ILUT = 2, &
         DIFFEQ_SPARSE_GMRES_AMG = 3, DIFFEQ_SPARSE_PARDISO = 4
+    integer, parameter :: DIFFEQ_SPARSE_SUCCESS = 0, DIFFEQ_SPARSE_NONCONVERGENCE = 1, DIFFEQ_SPARSE_FAILURE = 2
+
+    type, abstract :: sparse_linear_solver
+        !! User-defined solver for the assembled CSR iteration matrix.
+        !! The integrator owns this object and may call solve repeatedly after
+        !! preparing a matrix. A solver must not retain an alias to the matrix.
+        !! See the sparse linear solver documentation for the full contract.
+    contains
+        procedure(prepare_custom_sparse_solver), deferred :: prepare
+        procedure(solve_custom_sparse_system), deferred :: solve
+    end type
 
     type, abstract, extends(linear_operator) :: sparse_preconditioner
         !! User-defined right preconditioner. `setup` receives the current CSR
@@ -31,6 +43,28 @@ module diffeq_sparse_workspace
     end type
 
     abstract interface
+        subroutine prepare_custom_sparse_solver(this, a, allow_reuse, status, reused)
+            import :: sparse_linear_solver, csr_matrix
+            class(sparse_linear_solver), intent(inout) :: this
+            type(csr_matrix), intent(in) :: a
+            logical, intent(in) :: allow_reuse
+                !! Whether numerical setup from an earlier matrix may be reused.
+            integer, intent(out) :: status
+                !! DIFFEQ_SPARSE_SUCCESS, DIFFEQ_SPARSE_NONCONVERGENCE, or DIFFEQ_SPARSE_FAILURE.
+            logical, intent(out) :: reused
+                !! True only if potentially stale numerical setup was retained.
+        end subroutine
+
+        subroutine solve_custom_sparse_system(this, b, x, rtol, status)
+            import :: sparse_linear_solver, real64
+            class(sparse_linear_solver), intent(inout) :: this
+            real(real64), intent(in) :: b(:), rtol
+                !! RHS and requested relative true-residual tolerance.
+            real(real64), intent(out) :: x(:)
+                !! Solution; defined only on success.
+            integer, intent(out) :: status
+        end subroutine
+
         subroutine prepare_sparse_preconditioner(this, a, flag)
             import :: sparse_preconditioner, csr_matrix
             class(sparse_preconditioner), intent(inout) :: this
@@ -49,6 +83,9 @@ module diffeq_sparse_workspace
         type(pardiso_solver), allocatable :: pardiso
 #endif
         class(sparse_preconditioner), pointer :: custom_preconditioner => null()
+        class(sparse_linear_solver), allocatable :: custom_solver
+        logical :: custom_ready = .false.
+        integer :: custom_size = 0
         type(csr_matrix), allocatable :: checked_matrix
             ! Snapshot for detecting changes in the matrix-taking solve interface.
         integer :: min_parallel_work = default_triangular_parallel_work
@@ -73,6 +110,9 @@ module diffeq_sparse_workspace
         procedure :: get_solver => sparse_get_solver
         procedure :: set_solver => sparse_set_solver
         procedure :: is_iterative => sparse_is_iterative
+        procedure :: is_custom => sparse_is_custom
+        procedure :: set_custom_solver => sparse_set_custom_solver
+        procedure :: clear_custom_solver => sparse_clear_custom_solver
     end type
 
 contains
@@ -87,6 +127,26 @@ pure logical function sparse_is_iterative(this) result(value)
     value = this%solver == DIFFEQ_SPARSE_GMRES_ILUT .or. this%solver == DIFFEQ_SPARSE_GMRES_AMG
 end function
 
+pure logical function sparse_is_custom(this) result(value)
+    class(sparse_solver_workspace), intent(in) :: this
+    value = allocated(this%custom_solver)
+end function
+
+subroutine sparse_set_custom_solver(this, solver)
+    class(sparse_solver_workspace), intent(inout) :: this
+    class(sparse_linear_solver), allocatable, intent(inout) :: solver
+    if (.not.allocated(solver)) error stop DIFFEQ_INVALID_INPUT_ERROR
+    call sparse_invalidate(this)
+    if (allocated(this%custom_solver)) deallocate(this%custom_solver)
+    call move_alloc(solver, this%custom_solver)
+end subroutine
+
+subroutine sparse_clear_custom_solver(this)
+    class(sparse_solver_workspace), intent(inout) :: this
+    call sparse_invalidate(this)
+    if (allocated(this%custom_solver)) deallocate(this%custom_solver)
+end subroutine
+
 subroutine sparse_set_solver(this, value)
     class(sparse_solver_workspace), intent(inout) :: this
     integer, intent(in) :: value
@@ -99,8 +159,9 @@ subroutine sparse_set_solver(this, value)
     case default
         error stop DIFFEQ_INVALID_INPUT_ERROR
     end select
-    if (value == this%solver) return
+    if (value == this%solver .and. .not.allocated(this%custom_solver)) return
     call sparse_invalidate(this)
+    if (allocated(this%custom_solver)) deallocate(this%custom_solver)
     this%solver = value
 end subroutine
 
@@ -165,6 +226,8 @@ end subroutine
 
 subroutine sparse_invalidate(this)
     class(sparse_solver_workspace), intent(inout) :: this
+    this%custom_ready = .false.
+    this%custom_size = 0
     if (allocated(this%op)) deallocate(this%op)
     if (allocated(this%preconditioner)) deallocate(this%preconditioner)
     if (allocated(this%amg)) deallocate(this%amg)
@@ -184,6 +247,10 @@ subroutine sparse_factor(this, a, flag)
     type(msr_matrix) :: ilu
 
     call sparse_invalidate(this)
+    if (allocated(this%custom_solver)) then
+        call sparse_prepare_custom(this, a, .false., flag)
+        return
+    end if
     flag = LA_NOT_INITIALIZED_ERROR
     if (.not.allocated(a%row_indices) .or. .not.allocated(a%column_indices) .or. &
         .not.allocated(a%values)) return
@@ -244,11 +311,17 @@ subroutine sparse_factor(this, a, flag)
     if (flag /= LA_NO_ERROR) deallocate(this%preconditioner)
 end subroutine
 
-subroutine sparse_prepare_matrix(this, a, flag)
+subroutine sparse_prepare_matrix(this, a, flag, reused)
     class(sparse_solver_workspace), intent(inout) :: this
     type(csr_matrix), intent(in) :: a
     integer, intent(out) :: flag
+    logical, intent(out), optional :: reused
 
+    if (present(reused)) reused = .false.
+    if (allocated(this%custom_solver)) then
+        call sparse_prepare_custom(this, a, .true., flag, reused)
+        return
+    end if
     if (allocated(this%op)) deallocate(this%op)
     if (allocated(this%checked_matrix)) deallocate(this%checked_matrix)
     flag = LA_NOT_INITIALIZED_ERROR
@@ -269,7 +342,48 @@ subroutine sparse_prepare_matrix(this, a, flag)
     end if
     allocate(this%op, source=csr_operator(a))
     flag = LA_NO_ERROR
+    if (present(reused)) reused = .true.
 end subroutine
+
+subroutine sparse_prepare_custom(this, a, allow_reuse, flag, reused)
+    class(sparse_solver_workspace), intent(inout) :: this
+    type(csr_matrix), intent(in) :: a
+    logical, intent(in) :: allow_reuse
+    integer, intent(out) :: flag
+    logical, intent(out), optional :: reused
+    logical :: retained
+    integer :: status
+
+    this%custom_ready = .false.
+    this%custom_size = 0
+    if (present(reused)) reused = .false.
+    flag = validate_csr_storage(a)
+    if (flag /= LA_NO_ERROR) return
+    flag = LA_MATRIX_NOT_SQUARE_ERROR
+    if (size(a, 1) /= size(a, 2)) return
+    call this%custom_solver%prepare(a, allow_reuse, status, retained)
+    flag = sparse_custom_status(status)
+    if (flag /= LA_NO_ERROR) return
+    if (retained .and. .not.allow_reuse) then
+        flag = LA_INVALID_OPERATION_ERROR
+        return
+    end if
+    this%custom_ready = .true.
+    this%custom_size = size(a, 1)
+    if (present(reused)) reused = retained
+end subroutine
+
+integer function sparse_custom_status(status) result(flag)
+    integer, intent(in) :: status
+    select case (status)
+    case (DIFFEQ_SPARSE_SUCCESS)
+        flag = LA_NO_ERROR
+    case (DIFFEQ_SPARSE_NONCONVERGENCE)
+        flag = LA_CONVERGENCE_ERROR
+    case default
+        flag = LA_INVALID_OPERATION_ERROR
+    end select
+end function
 
 subroutine sparse_solve(this, a, b, x, flag)
     class(sparse_solver_workspace), intent(inout) :: this
@@ -281,6 +395,12 @@ subroutine sparse_solve(this, a, b, x, flag)
 
     flag = LA_INVALID_INPUT_ERROR
     if (size(x) /= size(b) .or. .not.all(ieee_is_finite(b))) return
+    if (allocated(this%custom_solver)) then
+        ! The matrix-taking API cannot assume that a matches the prepared matrix.
+        call this%factor(a, flag)
+        if (flag == LA_NO_ERROR) call this%solve_prepared(b, x, flag)
+        return
+    end if
     if (.not.this%is_iterative()) then
         if (.not.allocated(this%checked_matrix)) then
             flag = LA_NOT_INITIALIZED_ERROR
@@ -335,7 +455,7 @@ logical function sparse_same_matrix(a, b) result(matches)
 end function
 
 subroutine sparse_solve_prepared(this, b, x, flag, applications, tolerance)
-    class(sparse_solver_workspace), intent(in) :: this
+    class(sparse_solver_workspace), intent(inout) :: this
     real(real64), intent(in) :: b(:)
     real(real64), intent(out) :: x(:)
     integer, intent(out) :: flag
@@ -350,6 +470,23 @@ subroutine sparse_solve_prepared(this, b, x, flag, applications, tolerance)
     if (present(applications)) applications = 0
     flag = LA_INVALID_INPUT_ERROR
     if (size(x) /= n .or. .not.all(ieee_is_finite(b))) return
+    if (allocated(this%custom_solver)) then
+        flag = LA_NOT_INITIALIZED_ERROR
+        if (.not.this%custom_ready) return
+        flag = LA_MATRIX_DIMENSION_ERROR
+        if (n /= this%custom_size) return
+        solve_tolerance = this%gmres_tolerance
+        if (present(tolerance)) solve_tolerance = tolerance
+        flag = LA_INVALID_INPUT_ERROR
+        if (.not.ieee_is_finite(solve_tolerance)) return
+        if (solve_tolerance < epsilon(1.0d0) .or. solve_tolerance >= 1.0d0) return
+        call this%custom_solver%solve(b, x, solve_tolerance, ierr)
+        flag = sparse_custom_status(ierr)
+        if (flag == LA_NO_ERROR) then
+            if (.not.all(ieee_is_finite(x))) flag = LA_CONVERGENCE_ERROR
+        end if
+        return
+    end if
     if (.not.this%is_iterative()) then
         flag = LA_NOT_INITIALIZED_ERROR
         if (allocated(this%direct)) then
