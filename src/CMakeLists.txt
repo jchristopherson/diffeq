@@ -47,7 +47,7 @@ if (NOT autodiff_FOUND)
     message(STATUS "AUTODIFF could not be found. A reference version will be employed.")
     FetchContent_Declare(
         autodiff
-        GIT_TAG "origin/main"
+        GIT_TAG main
         GIT_REPOSITORY "https://github.com/jchristopherson/autodiff"
     )
     set(_diffeq_parent_shared_libs ${BUILD_SHARED_LIBS})
@@ -74,7 +74,6 @@ if (NOT linalg_FOUND)
     message(STATUS "LINALG could not be found.  A reference version will be employed.")
     FetchContent_Declare(
         linalg
-        GIT_TAG "v4.1.0"
         GIT_REPOSITORY "https://github.com/jchristopherson/linalg"
     )
     set(_diffeq_build_testing ${BUILD_TESTING})
