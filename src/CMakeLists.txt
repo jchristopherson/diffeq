@@ -98,7 +98,6 @@ target_link_libraries(
     PUBLIC
     ${LINALG_LIBRARIES}
     ${AUTODIFF_LIBRARIES}
-    ${NONLIN_LIBRARIES}
 )
 if (OpenMP_Fortran_FOUND)
     target_link_libraries(${PROJECT_NAME} PUBLIC OpenMP::OpenMP_Fortran)
