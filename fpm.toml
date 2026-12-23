@@ -16,7 +16,7 @@ source-form = "default"
 implicit-external = true
 
 [dependencies]
-linalg = { git = "https://github.com/jchristopherson/linalg", tag = "v4.1.0" }
+linalg = { git = "https://github.com/jchristopherson/linalg" }
 autodiff = { git = "https://github.com/jchristopherson/autodiff" }
 openmp = "*"
 
