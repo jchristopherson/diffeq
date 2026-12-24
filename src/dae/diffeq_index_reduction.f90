@@ -22,9 +22,9 @@
 
 module diffeq_index_reduction
     !! Stabilized index-1 Gear-Gupta-Leimkuhler-inspired (GGL) reduction
-    !! for mechanical systems with autonomous holonomic constraints.
+    !! for mechanical systems with additive time-dependent holonomic constraints.
     !!
-    !! For autonomous holonomic constraints \(g(q)=0\), this variant uses
+    !! For \(g(q,t)=h(q)-s(t)=0\), this variant uses
     !! coordinates \(q\), velocities \(v\), force multipliers \(\lambda\),
     !! and kinematic multipliers \(\mu\) in the formulation
     !! \[
@@ -32,11 +32,11 @@ module diffeq_index_reduction
     !! M(q)\dot v = F(x,q,v) - G(q)^T\lambda,
     !! \]
     !! \[
-    !! 0 = G\dot q + \alpha g, \qquad
-    !! 0 = DG(q)[\dot q]v + GM^{-1}(F-G^T\lambda) + \beta Gv,
+    !! 0 = G\dot q + g_t + \alpha g, \qquad
+    !! 0 = DG(q)[\dot q]v + GM^{-1}(F-G^T\lambda) + g_{tt} + \beta(Gv+g_t),
     !! \]
     !! where \(G=\partial g/\partial q\). Thus \(\dot g=-\alpha g\)
-    !! and \(d(Gv)/dx=-\beta Gv\). Consistent constraints remain zero
+    !! and \(d(Gv+g_t)/dt=-\beta(Gv+g_t)\). Consistent constraints remain zero
     !! in the exact solution; positive gains damp violations. Numerical
     !! integration and interpolation do not project onto the constraints.
     !!
@@ -44,9 +44,9 @@ module diffeq_index_reduction
     !! constraints are replaced by their stabilized evolution equations.
     !! The algebraic multipliers are locally determined when \(GG^T\)
     !! and \(GM^{-1}G^T\) are nonsingular. Independent constraints and a
-    !! symmetric positive-definite mechanical mass matrix suffice. Explicitly
-    !! moving constraints are not supported: the constraint callbacks must
-    !! not depend on the independent variable.
+    !! symmetric positive-definite mechanical mass matrix suffice. The Jacobian
+    !! G must be independent of time; general moving constraints with mixed
+    !! time/coordinate derivatives are not supported.
     use iso_fortran_env
     use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
     use diffeq_base
@@ -65,6 +65,7 @@ module diffeq_index_reduction
     public :: dae_algebraic_constraints_aware
     public :: dae_constraint_curvature
     public :: dae_constraint_curvature_aware
+    public :: dae_constraint_time_derivatives
 
     abstract interface
         subroutine dae_algebraic_constraints(x, y, g, args)
@@ -110,6 +111,16 @@ module diffeq_index_reduction
                 !! with the same inputs should give the same residuals unless
                 !! the user intentionally changes model parameters. This
                 !! argument is not reserved for index-reduction workspace.
+        end subroutine
+
+        subroutine dae_constraint_time_derivatives(t, q, gt, gtt, args)
+            !! Partial time derivatives at fixed q: gt = -s'(t), gtt = -s''(t).
+            !! Assign every element, in constraint order, including off manifold.
+            import real64
+            real(real64), intent(in) :: t, q(:)
+            real(real64), intent(out) :: gt(:), gtt(:)
+            class(*), intent(in), optional :: args
+                !! Optional user-owned parameters, forwarded unchanged.
         end subroutine
 
         subroutine dae_algebraic_constraints_aware(x, y, g, err, args)
@@ -177,7 +188,7 @@ module diffeq_index_reduction
     end type
 
     type :: ggl_rhs_workspace
-        real(real64), allocatable :: position(:), curvature(:), qdot(:)
+        real(real64), allocatable :: position(:), curvature(:), qdot(:), gt(:), gtt(:)
         real(real64), allocatable :: gradient(:,:), mass(:,:), acceleration(:,:)
         type(ggl_linear_workspace) :: linear
     end type
@@ -203,11 +214,14 @@ module diffeq_index_reduction
         !! \mathcal f=\begin{bmatrix}
         !! v+G^T\mu \\
         !! F-G^T\lambda \\
-        !! G(v+G^T\mu)+\alpha g \\
-        !! DG(q)[\dot q]v+GM^{-1}(F-G^T\lambda)+\beta Gv
+        !! G(v+G^T\mu)+g_t+\alpha g \\
+        !! DG(q)[\dot q]v+GM^{-1}(F-G^T\lambda)+g_{tt}+\beta(Gv+g_t)
         !! \end{bmatrix}.
         !! \]
         !! All constraint vectors use the same M-component ordering.
+        !! For additive moving constraints, provide `constraint_time_derivatives`;
+        !! its absence means both partial derivatives are zero (autonomous).
+        !! The callback must return finite values, and G must not depend on time.
         !!
         !! The inherited `fcn` has a specialized contract here: its input is
         !! [q,v] of length 2N and its output is the applied force F of length N,
@@ -246,12 +260,14 @@ module diffeq_index_reduction
         type(sparse_solver_workspace), private :: m_sparse_options
         procedure(dae_algebraic_constraints), pointer, public, nopass :: constraints => null()
             !! Required callback receiving N coordinates q and writing M
-            !! autonomous position residuals g(q), including off-manifold values.
+            !! position residuals g(q,t), including off-manifold values.
         procedure(ode_jacobian), pointer, public, nopass :: constraint_jacobian => null()
             !! Required callback receiving q and writing the M-by-N matrix
             !! \(G=\partial g/\partial q\). No finite-difference fallback is used.
         procedure(dae_constraint_curvature), pointer, public, nopass :: constraint_curvature => null()
             !! Required callback for \(DG(q)[\dot q]v\).
+        procedure(dae_constraint_time_derivatives), pointer, public, nopass :: constraint_time_derivatives => null()
+            !! Optional callback for partial derivatives \(g_t\) and \(g_{tt}\).
         procedure(dae_algebraic_constraints_aware), pointer, public, nopass :: constraints_aware => null()
             !! Status-aware alternative to `constraints`.
         procedure(ode_jacobian_aware), pointer, public, nopass :: constraint_jacobian_aware => null()
@@ -283,6 +299,7 @@ module diffeq_index_reduction
         procedure, private :: eval_constraints => ggl_eval_constraints
         procedure, private :: eval_constraint_jacobian => ggl_eval_constraint_jacobian
         procedure, private :: eval_curvature => ggl_eval_curvature
+        procedure, private :: eval_time_derivatives => ggl_eval_time_derivatives
     end type
 
     interface ggl_container
@@ -523,6 +540,27 @@ subroutine ggl_eval_curvature(this, x, q, direction, v, curvature, err, args)
 end subroutine
 
 ! ------------------------------------------------------------------------------
+subroutine ggl_eval_time_derivatives(this, x, q, gt, gtt, err, args)
+    class(ggl_container), intent(inout) :: this
+    real(real64), intent(in) :: x, q(:)
+    real(real64), intent(out) :: gt(:), gtt(:)
+    type(ode_callback_error), intent(out) :: err
+    class(*), intent(in), optional :: args
+
+    err = ode_callback_error()
+    if (.not.ieee_is_finite(x)) then
+        err = ode_callback_error(DIFFEQ_INVALID_INPUT_ERROR)
+        return
+    end if
+    gt = 0.0d0
+    gtt = 0.0d0
+    if (associated(this%constraint_time_derivatives)) &
+        call this%constraint_time_derivatives(x, q, gt, gtt, args = args)
+    if (.not.all(ieee_is_finite(gt)) .or. .not.all(ieee_is_finite(gtt))) &
+        err = ode_callback_error(DIFFEQ_INVALID_INPUT_ERROR)
+end subroutine
+
+! ------------------------------------------------------------------------------
 subroutine ggl_check_state(this, y, err)
     !! Checks dimensions and finite state values without invoking callbacks.
     !! Uninitialized dimensions/nonfinite values cause INVALID_INPUT; a wrong
@@ -608,6 +646,7 @@ subroutine ggl_prepare_rhs_workspace(this, tid)
     if (.not.allocated(this%m_rhs_work)) allocate(this%m_rhs_work(threads))
     if (.not.allocated(this%m_rhs_work(tid)%position)) then
         allocate(this%m_rhs_work(tid)%position(m), this%m_rhs_work(tid)%curvature(m), &
+            this%m_rhs_work(tid)%gt(m), this%m_rhs_work(tid)%gtt(m), &
             this%m_rhs_work(tid)%qdot(n), this%m_rhs_work(tid)%gradient(m,n), &
             this%m_rhs_work(tid)%acceleration(n,1))
     end if
@@ -639,6 +678,10 @@ subroutine ggl_rhs(this, x, y, dydx, err, args)
     err = ode_callback_error()
     call this%check_state(y, err)
     if (err%error_flag /= 0) return
+    if (.not.ieee_is_finite(x)) then
+        err = ode_callback_error(DIFFEQ_INVALID_INPUT_ERROR)
+        return
+    end if
     if (associated(this%fcn_ad) .or. associated(this%fcn_ad_aware)) then
         err = ode_callback_error(DIFFEQ_INVALID_OPERATION_ERROR)
         return
@@ -659,6 +702,8 @@ subroutine ggl_rhs(this, x, y, dydx, err, args)
     call this%eval_constraints(x, y(1:coordinates), work%position, err = err, args = args)
     if (err%error_flag /= 0) return
     call this%eval_constraint_jacobian(x, y(1:coordinates), work%gradient, err = err, args = args)
+    if (err%error_flag /= 0) return
+    call this%eval_time_derivatives(x, y(1:coordinates), work%gt, work%gtt, err = err, args = args)
     if (err%error_flag /= 0) return
     work%qdot = y(coordinates+1:physical) + &
         matmul(transpose(work%gradient), y(physical+constraints+1:))
@@ -690,9 +735,11 @@ subroutine ggl_rhs(this, x, y, dydx, err, args)
     call this%eval_curvature(x, y(1:coordinates), work%qdot, &
         y(coordinates+1:physical), work%curvature, err = err, args = args)
     if (err%error_flag /= 0) return
-    dydx(physical+1:physical+constraints) = matmul(work%gradient, work%qdot) + this%m_alpha * work%position
-    dydx(physical+constraints+1:) = work%curvature + matmul(work%gradient, work%acceleration(:,1)) + &
-        this%m_beta * matmul(work%gradient, y(coordinates+1:physical))
+    dydx(physical+1:physical+constraints) = matmul(work%gradient, work%qdot) + work%gt + &
+        this%m_alpha * work%position
+    dydx(physical+constraints+1:) = work%curvature + matmul(work%gradient, work%acceleration(:,1)) + work%gtt + &
+        this%m_beta * (matmul(work%gradient, y(coordinates+1:physical)) + work%gt)
+    if (.not.all(ieee_is_finite(dydx))) err = ode_callback_error(DIFFEQ_INVALID_INPUT_ERROR)
     end associate
 end subroutine
 
@@ -813,7 +860,7 @@ end subroutine
 
 ! ------------------------------------------------------------------------------
 function ggl_validate(this, x, y, tolerance, args, err) result(rst)
-    !! Checks max(abs(g)) and max(abs(Gv)) against one absolute tolerance.
+    !! Checks max(abs(g)) and max(abs(Gv+gt)) against one absolute tolerance.
     !! This tests physical position/velocity consistency, not the multiplier
     !! equations, and never changes the state. Choose units/scaling so one
     !! tolerance is meaningful for both residuals. Nonfinite residuals fail.
@@ -833,7 +880,7 @@ function ggl_validate(this, x, y, tolerance, args, err) result(rst)
         !! Callback status; omitted status causes failures to stop execution.
     logical :: rst
         !! True when both physical residuals are finite and within tolerance.
-    real(real64), allocatable, dimension(:) :: position, velocity
+    real(real64), allocatable, dimension(:) :: position, velocity, gt, gtt
     real(real64), allocatable, dimension(:,:) :: gradient
     type(ode_callback_error) :: status
 
@@ -842,6 +889,10 @@ function ggl_validate(this, x, y, tolerance, args, err) result(rst)
     call this%check_state(y, status)
     if (status%error_flag /= 0) then
         call ggl_report_error(status, err)
+        return
+    end if
+    if (.not.ieee_is_finite(x)) then
+        call ggl_report_error(ode_callback_error(DIFFEQ_INVALID_INPUT_ERROR), err)
         return
     end if
     if (.not.ieee_is_finite(tolerance)) then
@@ -859,7 +910,7 @@ function ggl_validate(this, x, y, tolerance, args, err) result(rst)
         call ggl_report_error(ode_callback_error(DIFFEQ_NULL_POINTER_ERROR), err)
         return
     end if
-    allocate(position(this%m_constraints), velocity(this%m_constraints), &
+    allocate(position(this%m_constraints), velocity(this%m_constraints), gt(this%m_constraints), gtt(this%m_constraints), &
         gradient(this%m_constraints,this%m_coordinates))
     call this%eval_constraints(x, y(1:this%m_coordinates), position, err = status, args = args)
     if (status%error_flag /= 0) then
@@ -871,7 +922,12 @@ function ggl_validate(this, x, y, tolerance, args, err) result(rst)
         call ggl_report_error(status, err)
         return
     end if
-    velocity = matmul(gradient, y(this%m_coordinates+1:2*this%m_coordinates))
+    call this%eval_time_derivatives(x, y(1:this%m_coordinates), gt, gtt, err = status, args = args)
+    if (status%error_flag /= 0) then
+        call ggl_report_error(status, err)
+        return
+    end if
+    velocity = matmul(gradient, y(this%m_coordinates+1:2*this%m_coordinates)) + gt
     rst = all(ieee_is_finite(position)) .and. all(ieee_is_finite(velocity))
     rst = rst .and. maxval(abs(position)) <= tolerance .and. maxval(abs(velocity)) <= tolerance
 end function
@@ -898,12 +954,17 @@ subroutine ggl_initialize_multipliers(this, x, y, args, err)
     integer :: coordinates, constraints, physical
     type(ode_callback_error) :: status
     real(real64) :: trial(size(y))
+    real(real64) :: gt(this%m_constraints), gtt(this%m_constraints)
 
     if (present(err)) err = ode_callback_error()
     trial = y
     call this%check_state(y, status)
     if (status%error_flag /= 0) then
         call ggl_report_error(status, err)
+        return
+    end if
+    if (.not.ieee_is_finite(x)) then
+        call ggl_report_error(ode_callback_error(DIFFEQ_INVALID_INPUT_ERROR), err)
         return
     end if
     if (associated(this%fcn_ad) .or. associated(this%fcn_ad_aware)) then
@@ -934,7 +995,12 @@ subroutine ggl_initialize_multipliers(this, x, y, args, err)
         call ggl_report_error(status, err)
         return
     end if
-    work%multiplier(:,1) = -matmul(work%gradient, y(coordinates+1:physical)) - this%m_alpha * work%position
+    call this%eval_time_derivatives(x, trial(1:coordinates), gt, gtt, err = status, args = args)
+    if (status%error_flag /= 0) then
+        call ggl_report_error(status, err)
+        return
+    end if
+    work%multiplier(:,1) = -matmul(work%gradient, y(coordinates+1:physical)) - gt - this%m_alpha * work%position
     work%constraint_matrix = matmul(work%gradient, transpose(work%gradient))
     call ggl_linear_solve(work%constraint_matrix, work%multiplier, &
         work%constraint_linear, status)

@@ -1,6 +1,6 @@
 ## DAE Index Reduction
 
-Mechanical systems with holonomic constraints $g(q)=0$ lead to index-3 differential-algebraic equations (DAEs), which the integrators in this library cannot solve directly. The `ggl_container` type in [diffeq_index_reduction.f90](diffeq_index_reduction.f90) reduces such a model to a stabilized index-1 DAE based on the Gear--Gupta--Leimkuhler (GGL) formulation. It extends `ode_container`, so the reduced system can be passed to any integrator that accepts a singular mass matrix.
+Mechanical systems with holonomic constraints $g(q,t)=h(q)-s(t)=0$ lead to index-3 differential-algebraic equations (DAEs), which the integrators in this library cannot solve directly. The `ggl_container` type in [diffeq_index_reduction.f90](diffeq_index_reduction.f90) reduces such a model to a stabilized index-1 DAE based on the Gear--Gupta--Leimkuhler (GGL) formulation. It extends `ode_container`, so the reduced system can be passed to any integrator that accepts a singular mass matrix.
 
 | Integrator | Dense path | Sparse path | Source |
 |---|---|---|---|
@@ -23,20 +23,20 @@ $$
 \begin{aligned}
 \dot q &= v+G^T\mu,\\
 M\dot v &= F(x,q,v)-G^T\lambda,\\
-0 &= G(v+G^T\mu)+\alpha g(q),\\
-0 &= DG(q)[v+G^T\mu]\,v+GM^{-1}(F-G^T\lambda)+\beta Gv.
+0 &= G(v+G^T\mu)+g_t+\alpha g(q,t),\\
+0 &= DG(q)[v+G^T\mu]\,v+GM^{-1}(F-G^T\lambda)+g_{tt}+\beta(Gv+g_t).
 \end{aligned}
 $$
 
 The last two rows replace the original position and velocity constraints with their stabilized evolution equations, so that
 
 $$
-\dot g=-\alpha g, \qquad \frac{d(Gv)}{dx}=-\beta Gv.
+\dot g=-\alpha g, \qquad \frac{d(Gv+g_t)}{dt}=-\beta(Gv+g_t).
 $$
 
 Both constraints remain zero in the exact solution when they are initially satisfied. In that case $\mu=0$, and $\lambda$ equals the classical constraint-force multiplier. Positive gains $\alpha$ and $\beta$ damp numerical drift; zero gains preserve, rather than correct, any initial residual. Gains default to one and have inverse-time units when $x$ is time. Very large gains can add stiffness. Stabilization is not projection: accepted steps and interpolated output are not forced onto the constraint surface.
 
-This is a stabilized index-1 variant inspired by GGL, not the classical index-2 GGL system. The augmented mass matrix is singular, but the physical mass $M$ must be nonsingular. Independent constraints and a symmetric positive-definite $M$ make $GG^T$ and $GM^{-1}G^T$ nonsingular. Explicitly time-dependent constraints are not supported.
+This is a stabilized index-1 variant inspired by GGL, not the classical index-2 GGL system. The augmented mass matrix is singular, but the physical mass $M$ must be nonsingular. Independent constraints and a symmetric positive-definite $M$ make $GG^T$ and $GM^{-1}G^T$ nonsingular. Only additive motion is supported: $G$ must be independent of time, so mixed time/coordinate derivatives vanish. General moving constraints are not supported.
 
 ### Defining a Model
 
@@ -48,11 +48,12 @@ The callbacks have shapes specific to the mechanical model, not to the augmented
 | `constraints` (required) | $q$, length $N$ | Position residual $g$, length $M$ |
 | `constraint_jacobian` (required) | $q$, length $N$ | $G$, an $M\times N$ matrix |
 | `constraint_curvature` (required) | $q$, direction $\dot q$, and velocity $v$ | $DG(q)[\dot q]v$, length $M$; zeros for linear constraints |
+| `constraint_time_derivatives` (optional) | $t$, $q$, optional `args` | $g_t=-s'(t)$ and $g_{tt}=-s''(t)$, both length $M$ |
 | `mass_matrix` (optional) | $q$, length $N$ | Dense physical $N\times N$ mass |
 | `sparse_mass_matrix` (optional) | $q$, length $N$ | Physical $N\times N$ mass in CSR format |
 | `jacobian` / `sparse_jacobian` (optional) | Augmented state $z$ | Jacobian of the complete augmented RHS |
 
-The constraint callbacks must accept off-manifold coordinates, because the solvers evaluate perturbed and predicted states. There is no finite-difference fallback for $G$ or the curvature term. Call `set_is_mass_matrix_dependent(.true.)` when the physical mass depends on time or coordinates. Neither inherited AD force callback (`fcn_ad` or `fcn_ad_aware`) is supported, because differentiating only the applied force would omit the constraint terms.
+The constraint callbacks must accept off-manifold coordinates, because the solvers evaluate perturbed and predicted states. Supply both partial derivatives at fixed $q$ in constraint order; if the optional callback is absent both are zero. Nonfinite derivative outputs cause `DIFFEQ_INVALID_INPUT_ERROR`. For example, for $g=q_1-(s_0+v_0t+\frac12 at^2)$ return $g_t=-(v_0+at)$ and $g_{tt}=-a$; configure `constraints` to return that same $g$. Forwarded `args` may contain $s_0,v_0,a$. There is no finite-difference fallback for $G$ or the curvature term. Call `set_is_mass_matrix_dependent(.true.)` when the physical mass depends on time or coordinates. Neither inherited AD force callback (`fcn_ad` or `fcn_ad_aware`) is supported, because differentiating only the applied force would omit the constraint terms.
 
 Status-aware alternatives are `fcn_aware`, `constraints_aware`,
 `constraint_jacobian_aware`, and `constraint_curvature_aware`, along with the
@@ -75,7 +76,7 @@ optional status is omitted, the operation terminates as before.
 
 Configure the container with `initialize(N, M, alpha, beta)` or the `ggl_container(N, M, alpha, beta)` constructor; `set_stabilization_parameters` changes the gains later. Before solving:
 
-1. `validate_initial_conditions(x, z, tolerance)` checks that $g(q)$ and $Gv$ are within an absolute tolerance. It does not change the state.
+1. `validate_initial_conditions(x, z, tolerance)` checks that $g(q,t)$ and $Gv+g_t$ are within an absolute tolerance. It does not change the state.
 2. `initialize_multipliers(x, z)` computes consistent $\lambda$ and $\mu$ for the supplied $q$ and $v$. It does not correct inconsistent positions or velocities.
 
 ### Dense and Sparse Systems
