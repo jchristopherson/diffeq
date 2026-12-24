@@ -111,7 +111,7 @@ problem of index greater than one must first be reduced to index 1, typically
 by differentiating its constraint equations with respect to the independent
 variable.
 
-For autonomous holonomic mechanical constraints, `ggl_container` provides
+For autonomous or additively time-dependent holonomic mechanical constraints, `ggl_container` provides
 a [stabilized index-1 GGL variant](#stabilized-index-1-ggl) that assembles
 the reduced equations and damps position and velocity constraint violations.
 
